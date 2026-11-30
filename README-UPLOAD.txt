@@ -1,0 +1,1 @@
+Upload every file and the entire es folder to the root of the GitHub repository. The English site adds an ESPAÑOL link. Spanish forms submit English field names and English inspection values to the existing Back Office.
