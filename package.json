@@ -1,0 +1,13 @@
+{
+  "name": "apai-inspect-visual-intelligence",
+  "version": "18.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "node server.mjs",
+    "test": "node --check inspect-app/ai-module.js && node --check server.mjs && node --check inspect-app/sw.js"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}
