@@ -5,7 +5,7 @@
 */
 (function(){
   'use strict';
-  const UPGRADE_VERSION='16.0.0';
+  const UPGRADE_VERSION='17.4.0';
   const state={activeToast:null};
   const $=id=>document.getElementById(id);
   const esc=s=>String(s??'').replace(/[&<>"']/g,m=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]));
@@ -19,6 +19,15 @@
     return db.settings;
   }
   function agent(){return settings().agentCallSign||'Watson';}
+  function agentEndpoint(){
+    const raw=(settings().agentEndpoint||'').trim();
+    if(!raw) return '/api/agent';
+    return raw.replace(/\/$/,'') + (raw.endsWith('/api/agent')?'':'/api/agent');
+  }
+  async function checkAgentService(){
+    const base=agentEndpoint().replace(/\/api\/agent$/,'');
+    try{const r=await fetch(base+'/api/health',{cache:'no-store'});return r.ok;}catch{return false;}
+  }
   function persist(){
     try{localStorage.setItem('apaInspectV6',JSON.stringify(db));}catch(e){console.warn('APAI local save failed',e);}
   }
@@ -153,16 +162,238 @@
   }
   function styles(){if(document.getElementById('apaiAgent17Style'))return;const s=document.createElement('style');s.id='apaiAgent17Style';s.textContent=`
   .apaiAskOrb{position:fixed;right:18px;bottom:calc(18px + env(safe-area-inset-bottom));z-index:9000;border:1px solid #65d8ff88;background:linear-gradient(145deg,#173b58,#07131f);color:#fff;border-radius:999px;padding:13px 17px;font-weight:950;box-shadow:0 10px 28px #000b,0 0 24px #31c6ff55;cursor:pointer}.apaiAskOrb:active{box-shadow:inset 0 3px 8px #000c,0 0 30px #43cbff88}.apaiAgent17{position:fixed;inset:0;z-index:9999;background:#02070dcc;backdrop-filter:blur(8px);display:flex;align-items:flex-start;justify-content:center;padding:7vh 12px 20px}.apaiAgent17Card{width:min(720px,100%);max-height:86vh;overflow:auto;background:linear-gradient(145deg,#12273b,#07111c);border:1px solid #54cfff99;border-radius:24px;padding:16px;box-shadow:0 24px 70px #000,0 0 42px #28bfff44}.apaiAgent17Head{display:flex;align-items:center;justify-content:space-between;gap:12px}.apaiAgent17Name{font-size:24px;font-weight:1000;color:#7adfff;text-shadow:0 0 18px #3bcaff77}.apaiAgent17Log{min-height:180px;max-height:45vh;overflow:auto;margin:12px 0;padding:10px;border-radius:16px;background:#06101a;border:1px solid #20384d}.apaiMsg{padding:10px 12px;border-radius:14px;margin:8px 0;white-space:pre-wrap}.apaiMsg.user{background:#153851;margin-left:12%}.apaiMsg.agent{background:#101f2d;border-left:3px solid #55d0ff;margin-right:8%}.apaiAgent17Composer{display:grid;grid-template-columns:1fr auto auto;gap:8px}.apaiAgent17Composer textarea{min-height:54px;background:#071522;color:#fff;border:1px solid #37546b;border-radius:14px;padding:10px;font:inherit}.apaiAgent17Actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}.apaiAgent17 button{border:1px solid #4fcfff66;background:linear-gradient(145deg,#173850,#0a1a28);color:#fff;border-radius:13px;padding:10px 12px;font-weight:900}.apaiAgent17 button.danger{border-color:#ff6b6b99}.apaiFillReview{margin-top:12px;border:1px solid #f6b84a88;background:#281d08;border-radius:16px;padding:12px}.apaiFillRow{display:grid;grid-template-columns:1fr 1.2fr;gap:8px;margin:7px 0}.apaiListening{animation:apaiPulse 1s infinite}@keyframes apaiPulse{50%{box-shadow:0 0 38px #43d5ff}}
+
+  /* v17.1 voice and panel stability */
+  .apaiAgent17,.apaiAgent17 *{-webkit-user-select:none;user-select:none}
+  .apaiAgent17 textarea,.apaiAgent17 input{-webkit-user-select:text;user-select:text}
+  .apaiAgent17Card{width:min(760px,94vw)!important;max-height:min(78vh,680px)!important;padding:14px!important}
+  .apaiAgent17Log{min-height:110px!important;max-height:250px!important}
+  .apaiAgent17Head{position:sticky;top:0;z-index:2;background:#091622;padding-bottom:8px}
+  #apaiTalk.apaiListening{color:#fff!important;border-color:#3cffb0!important;box-shadow:0 0 0 2px #3cffb033,0 0 24px #3cffb077!important;background:linear-gradient(145deg,#12664e,#08271f)!important}
+  #apaiTalk.apaiListening::after{content:'Listening...';margin-left:7px;font-size:12px;letter-spacing:.04em}
+  .apaiAgent17Actions button,.apaiAgent17Composer button,#apaiAgentClose{transition:box-shadow .16s ease,border-color .16s ease,background .16s ease!important;transform:none!important}
+  @media(max-width:640px){.apaiAgent17{align-items:flex-start!important;padding-top:calc(10px + env(safe-area-inset-top))!important}.apaiAgent17Card{max-height:86vh!important}.apaiAgent17Composer{grid-template-columns:1fr 78px 68px!important}.apaiAgent17Actions{grid-template-columns:1fr 1fr!important}}
   `;document.head.appendChild(s)}
   function addMsg(role,text){const l=document.getElementById('apaiAgent17Log');if(!l)return;l.insertAdjacentHTML('beforeend',`<div class="apaiMsg ${role}"><b>${role==='agent'?esc(name()):'You'}</b><br>${esc(text)}</div>`);l.scrollTop=l.scrollHeight}
   function open(q=''){styles();let m=document.getElementById('apaiAgent17');if(!m){m=document.createElement('div');m.id='apaiAgent17';m.className='apaiAgent17';m.innerHTML=`<div class="apaiAgent17Card"><div class="apaiAgent17Head"><div><div class="apaiAgent17Name">${esc(name())}</div><small>APAI Intelligence · Second set of eyes</small></div><button id="apaiAgentClose">Close</button></div><div id="apaiAgent17Log" class="apaiAgent17Log"></div><div id="apaiFillReview"></div><div class="apaiAgent17Composer"><textarea id="apaiAgentPrompt" spellcheck="true" placeholder="Ask ${esc(name())} anything about this inspection or APAI Inspect..."></textarea><button id="apaiTalk">🎙 Talk</button><button id="apaiSend">Send</button></div><div class="apaiAgent17Actions"><button data-q="What is incomplete in the current area?">What am I missing?</button><button data-q="Find every Repair or Safety item missing a linked issue or photo.">Quality check</button><button data-q="Fill fields on this screen using only verified project data. Propose changes for approval.">Fill this screen</button><button data-q="Explain how to use the current screen.">Help with this screen</button></div></div>`;document.body.appendChild(m);m.querySelector('#apaiAgentClose').onclick=()=>m.remove();m.querySelector('#apaiSend').onclick=send;m.querySelector('#apaiTalk').onclick=listen;m.querySelectorAll('[data-q]').forEach(b=>b.onclick=()=>{m.querySelector('#apaiAgentPrompt').value=b.dataset.q;send()});addMsg('agent',`Ready. Ask me about this inspection, the report, missing work, app functions, or fields I can help complete.`)}if(q){m.querySelector('#apaiAgentPrompt').value=q;send()}}
-  async function send(){const box=document.getElementById('apaiAgentPrompt'),q=box?.value.trim();if(!q)return;box.value='';addMsg('user',q);addMsg('agent','Working…');const log=document.getElementById('apaiAgent17Log');const temp=log?.lastElementChild;try{const r=await fetch('/api/agent',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({question:q,context:context(),allowedActions:['navigate','propose_field_values','open_report_preview','list_incomplete','create_draft_finding','none']})});const data=await r.json();if(!r.ok)throw new Error(data.error||'Agent service unavailable');temp?.remove();addMsg('agent',data.answer||'I do not have enough verified information.');if(data.proposedFields?.length)reviewFields(data.proposedFields);if(data.action?.type)handleAction(data.action)}catch(e){temp?.remove();addMsg('agent',navigator.onLine?`I could not complete that request: ${e.message}`:'You are offline. I can still save inspection work; this request is queued until service returns.');queue(q)}}
+  function localAnswer(q){
+    const text=String(q||'').toLowerCase(),j=typeof cur==='function'?cur():null;
+    if(/what.*missing|incomplete|quality check/.test(text)){
+      if(!j)return 'Open a project and I can review what is incomplete.';
+      let unanswered=0,repairWithoutIssue=0,missingPhotos=0;
+      (j.rooms||[]).forEach(r=>(r.groups||[]).forEach(g=>(g.items||[]).forEach(i=>{if(!i.status||i.status==='Not Inspected')unanswered++;if(['Repair','Monitor','Safety'].includes(i.status)&&!(j.findings||[]).some(f=>f.roomId===r.id&&(f.itemKey===i.key||f.item===i.name)))repairWithoutIssue++;})));
+      (j.findings||[]).forEach(f=>{if(f.photoRequired&&!(f.mediaIds||[]).length)missingPhotos++});
+      return `Local review: ${unanswered} checklist items remain unanswered, ${repairWithoutIssue} flagged items need linked issues, and ${missingPhotos} required photos are missing.`;
+    }
+    if(/help.*screen|how.*use|what.*screen/.test(text))return 'Use the current area checklist to mark each item. Repair, Monitor, and Safety require a linked issue. Custom issues require a photo. Use Preview Report or Nothing Gets Missed before finishing.';
+    if(/open.*report|report preview/.test(text)){if(typeof previewReport==='function'){previewReport();return 'Opening Report Preview.'}}
+    if(/add.*bedroom/.test(text))return 'I can help with that locally: open Inspect, choose “I Just Walked Into…”, then Bedroom. App-changing voice actions require the secure agent service and confirmation.';
+    return '';
+  }
+  async function send(){const box=document.getElementById('apaiAgentPrompt'),q=box?.value.trim();if(!q)return;box.value='';addMsg('user',q);addMsg('agent','Working…');const log=document.getElementById('apaiAgent17Log');const temp=log?.lastElementChild;try{const r=await fetch(agentEndpoint(),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({question:q,context:context(),allowedActions:['navigate','propose_field_values','open_report_preview','list_incomplete','create_draft_finding','none']})});const data=await r.json();if(!r.ok)throw new Error(data.error||'Agent service unavailable');temp?.remove();addMsg('agent',data.answer||'I do not have enough verified information.');if(data.proposedFields?.length)reviewFields(data.proposedFields);if(data.action?.type)handleAction(data.action)}catch(e){temp?.remove();const local=localAnswer(q);if(local){addMsg('agent',local);return}addMsg('agent',navigator.onLine?'APAI Intelligence is not connected yet. Your inspection still works normally. Open Settings > Voice & Agent to test or configure the secure service.':'You are offline. I can still save inspection work; this request is queued until service returns.');queue(q)}}
   function queue(q){const d=getDB();d.agentQueue=d.agentQueue||[];d.agentQueue.push({id:'aq'+Date.now(),question:q,context:context(),createdAt:new Date().toISOString()});save()}
   function eligibleFields(){return [...document.querySelectorAll('input:not([type=hidden]):not([type=file]):not([type=button]),textarea,select')].filter(el=>!el.disabled&&!el.readOnly&&el.offsetParent!==null).map((el,i)=>({key:el.id||el.name||`field_${i}`,label:document.querySelector(`label[for="${CSS.escape(el.id||'')}"]`)?.textContent?.trim()||el.getAttribute('aria-label')||el.placeholder||el.name||`Field ${i+1}`,type:el.tagName.toLowerCase(),value:el.value||''}))}
   function reviewFields(items){const valid=items.filter(x=>x.key&&x.value!==undefined);if(!valid.length)return;const box=document.getElementById('apaiFillReview');box.className='apaiFillReview';box.innerHTML=`<b>${esc(name())} can fill ${valid.length} field${valid.length===1?'':'s'}.</b><div>${valid.map((x,i)=>`<label class="apaiFillRow"><span>${esc(x.label||x.key)}</span><input data-fi="${i}" value="${esc(x.value)}"></label>`).join('')}</div><div class="apaiAgent17Actions"><button id="apaiApplyFill">Review & Apply</button><button id="apaiRejectFill" class="danger">Reject</button></div>`;box.querySelector('#apaiRejectFill').onclick=()=>box.replaceChildren();box.querySelector('#apaiApplyFill').onclick=()=>{const fields=eligibleFields(),changes=[];valid.forEach((x,i)=>{const f=fields.find(y=>y.key===x.key||y.label===x.label);const el=f&&[...document.querySelectorAll('input,textarea,select')].find((z,j)=>(z.id||z.name||`field_${j}`)===f.key);if(el){const v=box.querySelector(`[data-fi="${i}"]`).value;changes.push({field:f.label,from:el.value,to:v});el.value=v;el.dispatchEvent(new Event('input',{bubbles:true}));el.dispatchEvent(new Event('change',{bubbles:true}))}});save();addMsg('agent',`Applied ${changes.length} approved field value${changes.length===1?'':'s'}.`);box.replaceChildren()}}
   function handleAction(a){if(a.type==='open_report_preview')window.openReportPreview?.();if(a.type==='navigate'&&a.target){const el=[...document.querySelectorAll('button,a,[data-tab]')].find(x=>x.textContent.trim().toLowerCase().includes(String(a.target).toLowerCase()));el?.click()}}
-  function listen(){const SR=window.SpeechRecognition||window.webkitSpeechRecognition;if(!SR){addMsg('agent','Voice recognition is not available in this browser. Use the iPhone keyboard microphone or type your request.');return}const b=document.getElementById('apaiTalk');const r=new SR();r.lang='en-US';r.interimResults=false;r.continuous=false;b?.classList.add('apaiListening');r.onresult=e=>{document.getElementById('apaiAgentPrompt').value=e.results[0][0].transcript;send()};r.onerror=e=>addMsg('agent',`Voice input stopped: ${e.error}`);r.onend=()=>b?.classList.remove('apaiListening');r.start()}
-  function startWake(){if(!cfg().wakeEnabled)return;const SR=window.SpeechRecognition||window.webkitSpeechRecognition;if(!SR)return;let r;const begin=()=>{try{r=new SR();r.lang='en-US';r.continuous=true;r.interimResults=true;r.onresult=e=>{for(let i=e.resultIndex;i<e.results.length;i++){const t=e.results[i][0].transcript.toLowerCase();if(t.includes(`hey ${name().toLowerCase()}`)){r.stop();open();setTimeout(()=>listen(),250);break}}};r.onend=()=>{if(cfg().wakeEnabled&&document.visibilityState==='visible')setTimeout(begin,900)};r.onerror=()=>{};r.start()}catch{}};begin()}
-  function boot(){styles();if(!document.getElementById('apaiAskOrb')){const b=document.createElement('button');b.id='apaiAskOrb';b.className='apaiAskOrb';b.textContent=`Ask ${name()}`;b.onclick=()=>open();document.body.appendChild(b)}window.APAIAgent={version:V,open,listen,startWake,context,eligibleFields,setCallSign:n=>{cfg().agentCallSign=(n||'Watson').trim();save();document.getElementById('apaiAskOrb').textContent=`Ask ${name()}`}};}
+  let activeVoiceRecognition=null,voiceStarted=false,wakeRecognition=null,wakeRestartTimer=null;
+  function stopVoice(silent=true){if(!activeVoiceRecognition)return;try{activeVoiceRecognition.onend=null;activeVoiceRecognition.onerror=null;activeVoiceRecognition.abort()}catch{}activeVoiceRecognition=null;voiceStarted=false;const b=document.getElementById('apaiTalk');b?.classList.remove('apaiListening');if(!silent)addMsg('agent','Voice input stopped.')}
+  function listen(){
+    const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
+    if(!SR){addMsg('agent','Voice recognition is not available in this browser. Use the iPhone keyboard microphone or type your request.');return}
+    stopVoice(true);
+    if(wakeRecognition){try{wakeRecognition.abort()}catch{}wakeRecognition=null}
+    const b=document.getElementById('apaiTalk'),r=new SR();activeVoiceRecognition=r;voiceStarted=false;
+    r.lang='en-US';r.interimResults=true;r.continuous=false;r.maxAlternatives=1;b?.classList.add('apaiListening');b?.setAttribute('aria-label',`${name()} is listening`);
+    r.onstart=()=>{voiceStarted=true};
+    r.onresult=e=>{let text='';for(let i=e.resultIndex;i<e.results.length;i++)text+=e.results[i][0].transcript;const box=document.getElementById('apaiAgentPrompt');if(box)box.value=text.trim();if(e.results[e.results.length-1]?.isFinal&&text.trim()){activeVoiceRecognition=null;b?.classList.remove('apaiListening');send()}};
+    r.onerror=e=>{const code=e?.error||'unknown';activeVoiceRecognition=null;b?.classList.remove('apaiListening');if(['aborted','no-speech'].includes(code))return;const msg=code==='not-allowed'||code==='service-not-allowed'?'Microphone access is blocked. Allow microphone access in browser settings, then try Talk again.':code==='audio-capture'?'No microphone was detected. Check the device microphone and try again.':code==='network'?'Voice service is temporarily unavailable. Type the request or try again when connected.':`Voice input could not start (${code}).`;addMsg('agent',msg)};
+    r.onend=()=>{activeVoiceRecognition=null;b?.classList.remove('apaiListening');b?.setAttribute('aria-label','Talk to '+name())};
+    try{r.start()}catch{activeVoiceRecognition=null;b?.classList.remove('apaiListening');if(voiceStarted)addMsg('agent','Voice input ended. Tap Talk to try again.')}
+  }
+  function startWake(){
+    if(!cfg().wakeEnabled||activeVoiceRecognition)return;
+    const SR=window.SpeechRecognition||window.webkitSpeechRecognition;if(!SR)return;
+    clearTimeout(wakeRestartTimer);if(wakeRecognition){try{wakeRecognition.abort()}catch{}}
+    const begin=()=>{if(!cfg().wakeEnabled||activeVoiceRecognition||document.visibilityState!=='visible')return;try{const r=new SR();wakeRecognition=r;r.lang='en-US';r.continuous=true;r.interimResults=true;r.onresult=e=>{for(let i=e.resultIndex;i<e.results.length;i++){const t=e.results[i][0].transcript.toLowerCase();if(t.includes(`hey ${name().toLowerCase()}`)){wakeRecognition=null;try{r.abort()}catch{}open();setTimeout(()=>listen(),300);return}}};r.onerror=e=>{if(!['aborted','no-speech'].includes(e?.error||''))console.warn('Wake phrase unavailable:',e?.error)};r.onend=()=>{if(wakeRecognition===r)wakeRecognition=null;if(cfg().wakeEnabled&&!activeVoiceRecognition&&document.visibilityState==='visible')wakeRestartTimer=setTimeout(begin,1600)};r.start()}catch{wakeRestartTimer=setTimeout(begin,2000)}};begin()
+  }
+  function addEquipmentSettings(){
+    const panel=document.getElementById('settings');if(!panel||document.getElementById('apaiVoiceEquipment'))return;
+    const section=document.createElement('section');section.id='apaiVoiceEquipment';section.innerHTML=`
+      <h2>Voice & Agent</h2>
+      <div class="card">
+        <div class="field"><label>Agent Call Sign</label><input id="apaiCallSignSetting" value="${esc(agent())}" autocapitalize="words"></div>
+        <div class="field"><label>Secure AI Service URL</label><input id="apaiAgentEndpoint" value="${esc(settings().agentEndpoint||'')}" placeholder="Leave blank for same-site /api"></div>
+        <div class="grid two">
+          <div class="statusbox"><b>Microphone</b><div id="apaiMicStatus" class="muted small">Not checked</div></div>
+          <div class="statusbox"><b>APAI Intelligence</b><div id="apaiServiceStatus" class="muted small">Not checked</div></div>
+        </div>
+        <div class="actions">
+          <button class="btn gold" id="apaiGrantMic">Grant Microphone Access</button>
+          <button class="btn" id="apaiTestMic">Test Microphone</button>
+          <button class="btn soft" id="apaiTestService">Test AI Connection</button>
+        </div>
+        <label class="row"><input type="checkbox" id="apaiWakeToggle" ${settings().wakeEnabled?'checked':''}> Enable “Hey ${esc(agent())}” where supported</label>
+        <label class="row"><input type="checkbox" id="apaiSpokenToggle" ${settings().spokenResponses?'checked':''}> Spoken responses</label>
+        <p class="muted small">Voice permission must be granted by a direct tap. On iPhone, wake listening may be limited by Safari/PWA behavior; Talk and typed Ask ${esc(agent())} remain available.</p>
+        <button class="btn full" id="apaiSaveVoiceAgent">Save Voice & Agent Settings</button>
+      </div>
+      <h2>Equipment Check</h2>
+      <div class="card" id="apaiEquipmentCheck">
+        <div class="row"><span>Camera / microphone APIs</span><b id="eqMedia">Checking…</b></div>
+        <div class="row"><span>Location / GPS</span><b id="eqGeo">Checking…</b></div>
+        <div class="row"><span>Offline storage</span><b id="eqStore">Checking…</b></div>
+        <div class="row"><span>Speech recognition</span><b id="eqSpeech">Checking…</b></div>
+        <div class="row"><span>Secure AI connection</span><b id="eqAI">Checking…</b></div>
+        <button class="btn soft full" id="apaiRunEquipment">Run Equipment Check</button>
+      </div>`;
+    panel.appendChild(section);
+    const micStatus=document.getElementById('apaiMicStatus'), svc=document.getElementById('apaiServiceStatus');
+    async function requestMic(test=false){
+      if(!navigator.mediaDevices?.getUserMedia){micStatus.textContent='Unavailable in this browser';return false}
+      try{const stream=await navigator.mediaDevices.getUserMedia({audio:true});micStatus.textContent='Granted ✓ Ready';micStatus.style.color='#7dffb2';if(test){const tr=stream.getAudioTracks()[0];micStatus.textContent=`Granted ✓ ${tr?.label||'Microphone ready'}`;}stream.getTracks().forEach(t=>t.stop());return true}
+      catch(e){const n=e?.name||'';micStatus.textContent=n==='NotAllowedError'?'Blocked — allow microphone in browser/site settings':n==='NotFoundError'?'No microphone detected':`Unavailable (${n||'error'})`;micStatus.style.color='#ff9f9f';return false}
+    }
+    async function serviceTest(){svc.textContent='Checking…';const ok=await checkAgentService();svc.textContent=ok?'Connected ✓':'Not connected — set secure service URL';svc.style.color=ok?'#7dffb2':'#ffb56b';return ok}
+    async function runEquipment(){
+      document.getElementById('eqMedia').textContent=navigator.mediaDevices?.getUserMedia?'Ready':'Unavailable';
+      document.getElementById('eqGeo').textContent=navigator.geolocation?'Ready':'Unavailable';
+      try{localStorage.setItem('apai-eq-test','1');localStorage.removeItem('apai-eq-test');document.getElementById('eqStore').textContent='Ready'}catch{document.getElementById('eqStore').textContent='Blocked'}
+      document.getElementById('eqSpeech').textContent=(window.SpeechRecognition||window.webkitSpeechRecognition)?'Available':'Use keyboard dictation';
+      document.getElementById('eqAI').textContent=(await serviceTest())?'Connected':'Setup needed';
+    }
+    document.getElementById('apaiGrantMic').onclick=()=>requestMic(false);
+    document.getElementById('apaiTestMic').onclick=()=>requestMic(true);
+    document.getElementById('apaiTestService').onclick=serviceTest;
+    document.getElementById('apaiRunEquipment').onclick=runEquipment;
+    document.getElementById('apaiSaveVoiceAgent').onclick=()=>{
+      settings().agentCallSign=document.getElementById('apaiCallSignSetting').value.trim()||'Watson';
+      settings().agentEndpoint=document.getElementById('apaiAgentEndpoint').value.trim();
+      settings().wakeEnabled=document.getElementById('apaiWakeToggle').checked;
+      settings().spokenResponses=document.getElementById('apaiSpokenToggle').checked;persist();brandUI();showToast('Voice and agent settings saved.','good');
+    };
+    runEquipment();
+  }
+  function boot(){styles();addEquipmentSettings();if(!document.getElementById('apaiAskOrb')){const b=document.createElement('button');b.id='apaiAskOrb';b.className='apaiAskOrb';b.textContent=`Ask ${name()}`;b.onclick=()=>open();document.body.appendChild(b)}window.APAIAgent={version:V,open,listen,startWake,context,eligibleFields,setCallSign:n=>{cfg().agentCallSign=(n||'Watson').trim();save();document.getElementById('apaiAskOrb').textContent=`Ask ${name()}`}};}
   document.readyState==='loading'?document.addEventListener('DOMContentLoaded',()=>{boot();setTimeout(startWake,1500)}):setTimeout(()=>{boot();startWake()},0)
 })();
+
+
+/* APAI Inspect v17.4 - reliable application-shell Watson launcher */
+(function(){
+  'use strict';
+  const LAUNCHER_ID='apaiWatsonGlobalLauncher';
+  const STYLE_ID='apaiWatsonGlobalLauncherStyles';
+  let observer=null;
+  let openLock=0;
+
+  function callSign(){
+    try{
+      if(window.db?.settings?.agentCallSign) return String(window.db.settings.agentCallSign).trim()||'Watson';
+      const raw=localStorage.getItem('apaInspectV6');
+      const data=raw?JSON.parse(raw):null;
+      return String(data?.settings?.agentCallSign||'Watson').trim()||'Watson';
+    }catch{return 'Watson';}
+  }
+  function addStyles(){
+    if(document.getElementById(STYLE_ID)) return;
+    const st=document.createElement('style');st.id=STYLE_ID;
+    st.textContent=`
+      #${LAUNCHER_ID}{position:fixed!important;right:max(16px,env(safe-area-inset-right))!important;bottom:max(18px,calc(env(safe-area-inset-bottom) + 14px))!important;z-index:2147483640!important;display:flex!important;align-items:center!important;gap:9px!important;min-height:54px!important;padding:10px 17px!important;border:1px solid #6bddff!important;border-radius:999px!important;background:linear-gradient(145deg,#164366 0%,#0a1f31 52%,#06101a 100%)!important;color:#fff!important;font:900 15px/1.1 system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif!important;letter-spacing:.01em!important;box-shadow:inset 1px 1px 0 #ffffff35,inset -2px -3px 5px #0009,0 12px 30px #000b,0 0 24px #31c7ff75!important;cursor:pointer!important;opacity:1!important;visibility:visible!important;pointer-events:auto!important;transform:none!important;user-select:none!important;-webkit-user-select:none!important;-webkit-tap-highlight-color:transparent!important;touch-action:manipulation!important;isolation:isolate!important}
+      #${LAUNCHER_ID},#${LAUNCHER_ID} *{pointer-events:auto!important}
+      #${LAUNCHER_ID}:hover,#${LAUNCHER_ID}:focus-visible{border-color:#b9f4ff!important;box-shadow:inset 1px 1px 0 #ffffff50,inset -2px -3px 5px #0009,0 12px 30px #000b,0 0 32px #31c7ffbb!important;outline:none!important}
+      #${LAUNCHER_ID}:active{background:linear-gradient(145deg,#0a2236,#123a57)!important;box-shadow:inset 2px 3px 8px #000b,0 0 22px #31c7ffaa!important}
+      #${LAUNCHER_ID} .apaiWatsonMark{display:grid!important;place-items:center!important;width:32px!important;height:32px!important;border-radius:50%!important;background:linear-gradient(145deg,#82e7ff,#159bd3 55%,#08618d)!important;color:#03101a!important;font-weight:1000!important;font-size:19px!important;box-shadow:inset 1px 1px 0 #fff9,0 0 18px #3dccffbb!important}
+      #${LAUNCHER_ID} .apaiWatsonWords{display:flex!important;flex-direction:column!important;align-items:flex-start!important;gap:1px!important;white-space:nowrap!important}
+      #${LAUNCHER_ID} .apaiWatsonWords small{font-size:10px!important;color:#9edcf5!important;font-weight:800!important;letter-spacing:.08em!important;text-transform:uppercase!important}
+      @media(max-width:620px){#${LAUNCHER_ID}{right:12px!important;bottom:max(12px,calc(env(safe-area-inset-bottom) + 10px))!important;min-height:50px!important;padding:8px 13px!important}#${LAUNCHER_ID} .apaiWatsonMark{width:30px!important;height:30px!important}#${LAUNCHER_ID} .apaiWatsonWords small{display:none!important}}
+      @media print{#${LAUNCHER_ID}{display:none!important}}
+    `;
+    document.head.appendChild(st);
+  }
+  function fallbackPanel(){
+    let panel=document.getElementById('apaiWatsonFallbackPanel');
+    if(panel){panel.hidden=false;return panel;}
+    panel=document.createElement('div');
+    panel.id='apaiWatsonFallbackPanel';
+    panel.style.cssText='position:fixed;inset:0;z-index:2147483641;background:#02070ddd;backdrop-filter:blur(8px);display:flex;align-items:flex-start;justify-content:center;padding:7vh 12px 20px';
+    panel.innerHTML=`<div style="width:min(720px,100%);max-height:86vh;overflow:auto;background:linear-gradient(145deg,#12273b,#07111c);border:1px solid #54cfff99;border-radius:24px;padding:16px;box-shadow:0 24px 70px #000,0 0 42px #28bfff44;color:#fff;font-family:system-ui,-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif">
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:12px"><div><div style="font-size:24px;font-weight:1000;color:#7adfff;text-shadow:0 0 18px #3bcaff77">${callSign()}</div><small style="color:#9fc7df">APAI Intelligence · Local mode ready</small></div><button id="apaiFallbackClose" style="border:1px solid #4fcfff66;background:#10283a;color:#fff;border-radius:13px;padding:10px 12px;font-weight:900">Close</button></div>
+      <div style="margin:14px 0;padding:12px;border-radius:16px;background:#06101a;border:1px solid #20384d"><b>I'm ready to help locally.</b><p style="margin:7px 0;color:#b8cedd">The full intelligence service is still initializing or is unavailable. Your inspection remains fully usable. I can reconnect without closing this panel.</p><div id="apaiFallbackStatus" style="color:#ffd477;font-size:13px">Checking APAI Intelligence…</div></div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap"><button id="apaiFallbackRetry" style="border:1px solid #55d0ff;background:linear-gradient(145deg,#1f789f,#0a3650);color:#fff;border-radius:14px;padding:11px 14px;font-weight:900">Reconnect Intelligence</button><button id="apaiFallbackSettings" style="border:1px solid #39576c;background:#10202e;color:#fff;border-radius:14px;padding:11px 14px;font-weight:900">Open Settings</button></div>
+    </div>`;
+    document.body.appendChild(panel);
+    panel.querySelector('#apaiFallbackClose').onclick=()=>panel.remove();
+    panel.querySelector('#apaiFallbackSettings').onclick=()=>{panel.remove();try{if(typeof go==='function')go('settings')}catch(_){}};
+    panel.querySelector('#apaiFallbackRetry').onclick=()=>retryAgent(panel);
+    return panel;
+  }
+  function retryAgent(panel){
+    const status=panel?.querySelector('#apaiFallbackStatus');
+    if(status)status.textContent='Reconnecting APAI Intelligence…';
+    if(window.APAIAgent && typeof window.APAIAgent.open==='function'){
+      panel?.remove();window.APAIAgent.open();return true;
+    }
+    const legacy=document.getElementById('apaiAskOrb');
+    if(legacy && typeof legacy.onclick==='function'){
+      try{legacy.onclick();setTimeout(()=>{if(document.getElementById('apaiAgent17'))panel?.remove();},80);return true}catch(_){ }
+    }
+    if(status)status.textContent='Full intelligence is not connected yet. Local inspection functions remain available.';
+    return false;
+  }
+  function openAgent(){
+    const now=Date.now();
+    if(now-openLock<300) return;
+    openLock=now;
+    if(window.APAIAgent && typeof window.APAIAgent.open==='function'){
+      try{window.APAIAgent.open();}
+      catch(err){console.error('APAI agent open failed',err);fallbackPanel();}
+    }else{
+      const panel=fallbackPanel();
+      retryAgent(panel);
+    }
+    setTimeout(()=>{
+      const panel=document.getElementById('apaiAgent17');
+      if(panel){
+        panel.style.setProperty('z-index','2147483641','important');
+        const prompt=panel.querySelector('#apaiAgentPrompt');
+        if(prompt && matchMedia('(pointer:fine)').matches) prompt.focus({preventScroll:true});
+      }
+    },0);
+  }
+  function bind(b){
+    if(b.dataset.watsonBound==='1') return;
+    b.dataset.watsonBound='1';
+    b.onclick=openAgent;
+    b.addEventListener('pointerup',e=>{e.preventDefault();e.stopPropagation();openAgent();},{passive:false});
+    b.addEventListener('touchend',e=>{e.preventDefault();e.stopPropagation();openAgent();},{passive:false});
+    b.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();openAgent();}});
+  }
+  function ensure(){
+    addStyles();
+    let b=document.getElementById(LAUNCHER_ID);
+    const n=callSign();
+    if(!b){
+      b=document.createElement('button');b.type='button';b.id=LAUNCHER_ID;
+      b.setAttribute('aria-label','Ask '+n);
+      document.body.appendChild(b);
+    }
+    b.innerHTML=`<span class="apaiWatsonMark" aria-hidden="true">W</span><span class="apaiWatsonWords"><span>Ask ${n}</span><small>APAI Intelligence</small></span>`;
+    b.setAttribute('aria-label','Ask '+n);
+    bind(b);
+    const original=document.getElementById('apaiAskOrb');
+    if(original && original!==b){original.style.setProperty('display','none','important'); original.setAttribute('aria-hidden','true');}
+    document.body.appendChild(b); // keep launcher last in body stacking order
+    return b;
+  }
+  function activate(){ensure();
+    document.addEventListener('click',e=>{const b=e.target?.closest?.('#'+LAUNCHER_ID);if(b){e.preventDefault();e.stopPropagation();openAgent();}},true);
+    window.addEventListener('pageshow',ensure);window.addEventListener('hashchange',ensure);window.addEventListener('popstate',ensure);
+    document.addEventListener('visibilitychange',()=>{if(!document.hidden)ensure()});
+    observer=new MutationObserver(()=>{const b=document.getElementById(LAUNCHER_ID);if(!b) ensure();});
+    observer.observe(document.documentElement,{childList:true,subtree:true});
+    setInterval(ensure,1800);
+    window.APAIWatsonLauncher={version:'17.5.0',ensure,open:openAgent,retry:()=>retryAgent(document.getElementById('apaiWatsonFallbackPanel'))};
+  }
+  if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',activate,{once:true});else activate();
+})();
+
