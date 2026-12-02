@@ -2,12 +2,14 @@ services:
   - type: web
     name: apai-intelligence
     runtime: node
-    plan: starter
+    plan: free
     buildCommand: npm install
     startCommand: npm start
-    healthCheckPath: /api/health
+    healthCheckPath: /health
     envVars:
+      - key: NODE_VERSION
+        value: 22.22.0
       - key: OPENAI_API_KEY
         sync: false
       - key: OPENAI_MODEL
-        value: gpt-5.2
+        value: gpt-4.1-mini
