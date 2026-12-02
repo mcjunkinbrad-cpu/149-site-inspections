@@ -149,7 +149,7 @@
 
 /* APAI Intelligence v17: app-wide assistant, voice wake phrase, contextual Q&A and safe field fill */
 (()=>{
-  const V='17.0';
+  const V='18.0';
   const getDB=()=>window.db||{};
   const cfg=()=>{const d=getDB();d.settings=d.settings||{};d.settings.agentCallSign=d.settings.agentCallSign||'Watson';d.settings.agentStyle=d.settings.agentStyle||'Concise';d.settings.wakeEnabled=d.settings.wakeEnabled!==false;return d.settings};
   const name=()=>cfg().agentCallSign||'Watson';
@@ -176,25 +176,57 @@
   `;document.head.appendChild(s)}
   function addMsg(role,text){const l=document.getElementById('apaiAgent17Log');if(!l)return;l.insertAdjacentHTML('beforeend',`<div class="apaiMsg ${role}"><b>${role==='agent'?esc(name()):'You'}</b><br>${esc(text)}</div>`);l.scrollTop=l.scrollHeight}
   function open(q=''){styles();let m=document.getElementById('apaiAgent17');if(!m){m=document.createElement('div');m.id='apaiAgent17';m.className='apaiAgent17';m.innerHTML=`<div class="apaiAgent17Card"><div class="apaiAgent17Head"><div><div class="apaiAgent17Name">${esc(name())}</div><small>APAI Intelligence · Second set of eyes</small></div><button id="apaiAgentClose">Close</button></div><div id="apaiAgent17Log" class="apaiAgent17Log"></div><div id="apaiFillReview"></div><div class="apaiAgent17Composer"><textarea id="apaiAgentPrompt" spellcheck="true" placeholder="Ask ${esc(name())} anything about this inspection or APAI Inspect..."></textarea><button id="apaiTalk">🎙 Talk</button><button id="apaiSend">Send</button></div><div class="apaiAgent17Actions"><button data-q="What is incomplete in the current area?">What am I missing?</button><button data-q="Find every Repair or Safety item missing a linked issue or photo.">Quality check</button><button data-q="Fill fields on this screen using only verified project data. Propose changes for approval.">Fill this screen</button><button data-q="Explain how to use the current screen.">Help with this screen</button></div></div>`;document.body.appendChild(m);m.querySelector('#apaiAgentClose').onclick=()=>m.remove();m.querySelector('#apaiSend').onclick=send;m.querySelector('#apaiTalk').onclick=listen;m.querySelectorAll('[data-q]').forEach(b=>b.onclick=()=>{m.querySelector('#apaiAgentPrompt').value=b.dataset.q;send()});addMsg('agent',`Ready. Ask me about this inspection, the report, missing work, app functions, or fields I can help complete.`)}if(q){m.querySelector('#apaiAgentPrompt').value=q;send()}}
+  function inspectionSnapshot(){
+    const j=typeof cur==='function'?cur():null;
+    if(!j)return {job:null,unanswered:0,flaggedWithoutIssue:0,missingPhotos:0,incompleteAreas:0,queuedPhotos:0};
+    let unanswered=0,flaggedWithoutIssue=0,missingPhotos=0,incompleteAreas=0,queuedPhotos=0;
+    (j.rooms||[]).forEach(r=>{let areaOpen=0;(r.groups||[]).forEach(g=>(g.items||[]).forEach(i=>{if(!i.status||i.status==='Not Inspected'){unanswered++;areaOpen++}if(['Repair','Monitor','Safety'].includes(i.status)&&!(j.findings||[]).some(f=>f.roomId===r.id&&(f.itemKey===i.key||f.item===i.name))){flaggedWithoutIssue++;areaOpen++}}));if(areaOpen)incompleteAreas++});
+    (j.findings||[]).forEach(f=>{if(f.photoRequired&&!(f.mediaIds||[]).length)missingPhotos++});
+    (j.media||[]).forEach(m=>{if(['queued','pending','error'].includes(m.ai?.status))queuedPhotos++});
+    return {job:j,unanswered,flaggedWithoutIssue,missingPhotos,incompleteAreas,queuedPhotos};
+  }
+  function localNavigate(label){
+    const q=String(label||'').toLowerCase();
+    const map=[['settings','settings'],['home','home'],['projects','projects'],['inspect','inspect'],['findings','findings'],['media','media'],['photos','media'],['export','export']];
+    const hit=map.find(([k])=>q.includes(k));if(hit&&typeof go==='function'){go(hit[1]);return true}
+    if((q.includes('report')||q.includes('preview'))&&typeof previewReport==='function'){previewReport();return true}
+    return false;
+  }
+  function addAreaLocally(type){
+    const j=typeof cur==='function'?cur():null;if(!j)return 'Open a project first, then ask me to add the area.';
+    const clean=type.replace(/\b(room|area)\b/ig,'').trim();
+    const allowed={'bed':'Bedroom','bedroom':'Bedroom','bath':'Bathroom','bathroom':'Bathroom','kitchen':'Kitchen','office':'Office','garage':'Garage','attic':'Attic','crawlspace':'Crawlspace','basement':'Basement','laundry':'Laundry / Mudroom','mudroom':'Laundry / Mudroom','living':'Living Room','dining':'Dining Room','entry':'Entry / Living Room','hall':'Hallway'};
+    const key=Object.keys(allowed).find(k=>clean.toLowerCase().includes(k));const areaType=key?allowed[key]:'';
+    if(!areaType)return 'Tell me the area type, such as bedroom, bathroom, kitchen, garage, attic, crawlspace, or office.';
+    if(!confirm(`${name()} can add a new ${areaType} to this inspection. Add it now?`))return `Okay. I did not add the ${areaType}.`;
+    if(typeof quickAddWalkArea==='function'){quickAddWalkArea(areaType,areaType);return `${areaType} added and opened.`}
+    if(typeof addRoom==='function'){addRoom();return `The Add Area screen is open. ${areaType} is ready for inspector confirmation.`}
+    return 'I could not access the area-creation control on this screen.';
+  }
   function localAnswer(q){
-    const text=String(q||'').toLowerCase(),j=typeof cur==='function'?cur():null;
-    if(/what.*missing|incomplete|quality check/.test(text)){
+    const text=String(q||'').trim(),low=text.toLowerCase(),snap=inspectionSnapshot(),j=snap.job;
+    if(/^(hi|hello|hey|good morning|good afternoon|good evening)\b/.test(low))return `Ready. I can review this inspection, navigate the app, add areas with confirmation, open the report, explain this screen, and identify missing work.`;
+    if(/what.*missing|incomplete|quality check|nothing gets missed|what.*left/.test(low)){
       if(!j)return 'Open a project and I can review what is incomplete.';
-      let unanswered=0,repairWithoutIssue=0,missingPhotos=0;
-      (j.rooms||[]).forEach(r=>(r.groups||[]).forEach(g=>(g.items||[]).forEach(i=>{if(!i.status||i.status==='Not Inspected')unanswered++;if(['Repair','Monitor','Safety'].includes(i.status)&&!(j.findings||[]).some(f=>f.roomId===r.id&&(f.itemKey===i.key||f.item===i.name)))repairWithoutIssue++;})));
-      (j.findings||[]).forEach(f=>{if(f.photoRequired&&!(f.mediaIds||[]).length)missingPhotos++});
-      return `Local review: ${unanswered} checklist items remain unanswered, ${repairWithoutIssue} flagged items need linked issues, and ${missingPhotos} required photos are missing.`;
+      return `Local quality review: ${snap.unanswered} checklist items remain unanswered, ${snap.flaggedWithoutIssue} Repair/Monitor/Safety items need linked issues, ${snap.missingPhotos} required photos are missing, and ${snap.incompleteAreas} areas remain incomplete.${snap.queuedPhotos?` ${snap.queuedPhotos} photos are waiting for AI analysis.`:''}`;
     }
-    if(/help.*screen|how.*use|what.*screen/.test(text))return 'Use the current area checklist to mark each item. Repair, Monitor, and Safety require a linked issue. Custom issues require a photo. Use Preview Report or Nothing Gets Missed before finishing.';
-    if(/open.*report|report preview/.test(text)){if(typeof previewReport==='function'){previewReport();return 'Opening Report Preview.'}}
-    if(/add.*bedroom/.test(text))return 'I can help with that locally: open Inspect, choose “I Just Walked Into…”, then Bedroom. App-changing voice actions require the secure agent service and confirmation.';
+    if(/summari[sz]e.*inspection|project summary|status.*inspection/.test(low)){
+      if(!j)return 'Open a project and I can summarize it.';
+      return `${j.address||'Current project'} has ${(j.rooms||[]).length} areas, ${(j.findings||[]).length} findings, and ${(j.media||[]).length} media items. ${snap.incompleteAreas} areas remain incomplete.`;
+    }
+    if(/help.*screen|how.*use|what.*screen|what can you do/.test(low))return 'I can review incomplete work, navigate Home, Projects, Inspect, Settings, Findings, Media, and Report Preview, add common areas with confirmation, explain completion rules, and help prepare inspection findings. Remote intelligence adds deeper questions, product research, photo analysis, and field autofill.';
+    if(/open|go to|take me to|show/.test(low)&&localNavigate(low))return `Opening ${text.replace(/^(open|go to|take me to|show)\s*/i,'')}.`;
+    const add=low.match(/add(?: a| an)?\s+(.+)/);if(add)return addAreaLocally(add[1]);
+    if(/why.*complete|can.?t.*complete|completion rule/.test(low))return 'An area cannot complete until every applicable item has a status. Repair, Monitor, and Safety require a linked issue; Inaccessible requires a limitation; and custom issues require a supporting photo.';
+    if(/photos?.*(queued|waiting|analy)/.test(low))return `${snap.queuedPhotos} photo${snap.queuedPhotos===1?' is':'s are'} waiting for AI analysis.`;
+    if(/findings?|issues?/.test(low)&&j)return `This inspection currently has ${(j.findings||[]).length} findings. ${snap.flaggedWithoutIssue} flagged checklist items still need a linked issue and ${snap.missingPhotos} required photos are missing.`;
     return '';
   }
-  async function send(){const box=document.getElementById('apaiAgentPrompt'),q=box?.value.trim();if(!q)return;box.value='';addMsg('user',q);addMsg('agent','Working…');const log=document.getElementById('apaiAgent17Log');const temp=log?.lastElementChild;try{const r=await fetch(agentEndpoint(),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({question:q,context:context(),allowedActions:['navigate','propose_field_values','open_report_preview','list_incomplete','create_draft_finding','none']})});const data=await r.json();if(!r.ok)throw new Error(data.error||'Agent service unavailable');temp?.remove();addMsg('agent',data.answer||'I do not have enough verified information.');if(data.proposedFields?.length)reviewFields(data.proposedFields);if(data.action?.type)handleAction(data.action)}catch(e){temp?.remove();const local=localAnswer(q);if(local){addMsg('agent',local);return}addMsg('agent',navigator.onLine?'APAI Intelligence is not connected yet. Your inspection still works normally. Open Settings > Voice & Agent to test or configure the secure service.':'You are offline. I can still save inspection work; this request is queued until service returns.');queue(q)}}
+  async function send(){const box=document.getElementById('apaiAgentPrompt'),q=box?.value.trim();if(!q)return;box.value='';addMsg('user',q);addMsg('agent','Working…');const log=document.getElementById('apaiAgent17Log');const temp=log?.lastElementChild;try{const r=await fetch(agentEndpoint(),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({question:q,context:context(),allowedActions:['navigate','propose_field_values','open_report_preview','list_incomplete','create_draft_finding','add_area','open_settings','open_media','open_findings','none']})});const data=await r.json();if(!r.ok)throw new Error(data.error||'Agent service unavailable');temp?.remove();addMsg('agent',data.answer||'I do not have enough verified information.');if(data.proposedFields?.length)reviewFields(data.proposedFields);if(data.action?.type)handleAction(data.action)}catch(e){temp?.remove();const local=localAnswer(q);if(local){addMsg('agent',local);return}addMsg('agent',navigator.onLine?'APAI Intelligence is not connected yet. Your inspection still works normally. Open Settings > Voice & Agent to test or configure the secure service.':'You are offline. I can still save inspection work; this request is queued until service returns.');queue(q)}}
   function queue(q){const d=getDB();d.agentQueue=d.agentQueue||[];d.agentQueue.push({id:'aq'+Date.now(),question:q,context:context(),createdAt:new Date().toISOString()});save()}
   function eligibleFields(){return [...document.querySelectorAll('input:not([type=hidden]):not([type=file]):not([type=button]),textarea,select')].filter(el=>!el.disabled&&!el.readOnly&&el.offsetParent!==null).map((el,i)=>({key:el.id||el.name||`field_${i}`,label:document.querySelector(`label[for="${CSS.escape(el.id||'')}"]`)?.textContent?.trim()||el.getAttribute('aria-label')||el.placeholder||el.name||`Field ${i+1}`,type:el.tagName.toLowerCase(),value:el.value||''}))}
   function reviewFields(items){const valid=items.filter(x=>x.key&&x.value!==undefined);if(!valid.length)return;const box=document.getElementById('apaiFillReview');box.className='apaiFillReview';box.innerHTML=`<b>${esc(name())} can fill ${valid.length} field${valid.length===1?'':'s'}.</b><div>${valid.map((x,i)=>`<label class="apaiFillRow"><span>${esc(x.label||x.key)}</span><input data-fi="${i}" value="${esc(x.value)}"></label>`).join('')}</div><div class="apaiAgent17Actions"><button id="apaiApplyFill">Review & Apply</button><button id="apaiRejectFill" class="danger">Reject</button></div>`;box.querySelector('#apaiRejectFill').onclick=()=>box.replaceChildren();box.querySelector('#apaiApplyFill').onclick=()=>{const fields=eligibleFields(),changes=[];valid.forEach((x,i)=>{const f=fields.find(y=>y.key===x.key||y.label===x.label);const el=f&&[...document.querySelectorAll('input,textarea,select')].find((z,j)=>(z.id||z.name||`field_${j}`)===f.key);if(el){const v=box.querySelector(`[data-fi="${i}"]`).value;changes.push({field:f.label,from:el.value,to:v});el.value=v;el.dispatchEvent(new Event('input',{bubbles:true}));el.dispatchEvent(new Event('change',{bubbles:true}))}});save();addMsg('agent',`Applied ${changes.length} approved field value${changes.length===1?'':'s'}.`);box.replaceChildren()}}
-  function handleAction(a){if(a.type==='open_report_preview')window.openReportPreview?.();if(a.type==='navigate'&&a.target){const el=[...document.querySelectorAll('button,a,[data-tab]')].find(x=>x.textContent.trim().toLowerCase().includes(String(a.target).toLowerCase()));el?.click()}}
+  function handleAction(a){if(!a||!a.type)return;if(a.type==='open_report_preview'){if(typeof previewReport==='function')previewReport();return}if(a.type==='add_area'&&a.target){addAreaLocally(String(a.target));return}if(a.type==='open_settings'){localNavigate('settings');return}if(a.type==='open_media'){localNavigate('media');return}if(a.type==='open_findings'){localNavigate('findings');return}if(a.type==='navigate'&&a.target){if(localNavigate(String(a.target)))return;const el=[...document.querySelectorAll('button,a,[data-tab]')].find(x=>x.textContent.trim().toLowerCase().includes(String(a.target).toLowerCase()));el?.click()}}
   let activeVoiceRecognition=null,voiceStarted=false,wakeRecognition=null,wakeRestartTimer=null;
   function stopVoice(silent=true){if(!activeVoiceRecognition)return;try{activeVoiceRecognition.onend=null;activeVoiceRecognition.onerror=null;activeVoiceRecognition.abort()}catch{}activeVoiceRecognition=null;voiceStarted=false;const b=document.getElementById('apaiTalk');b?.classList.remove('apaiListening');if(!silent)addMsg('agent','Voice input stopped.')}
   function listen(){
@@ -392,7 +424,7 @@
     observer=new MutationObserver(()=>{const b=document.getElementById(LAUNCHER_ID);if(!b) ensure();});
     observer.observe(document.documentElement,{childList:true,subtree:true});
     setInterval(ensure,1800);
-    window.APAIWatsonLauncher={version:'17.5.0',ensure,open:openAgent,retry:()=>retryAgent(document.getElementById('apaiWatsonFallbackPanel'))};
+    window.APAIWatsonLauncher={version:'18.0.0',ensure,open:openAgent,retry:()=>retryAgent(document.getElementById('apaiWatsonFallbackPanel'))};
   }
   if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',activate,{once:true});else activate();
 })();

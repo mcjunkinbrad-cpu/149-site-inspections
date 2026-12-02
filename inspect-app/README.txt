@@ -1,12 +1,15 @@
-APAI Inspect v17.5 - Watson Ready Lifecycle Fix
+APAI Inspect v18 - Field Intelligence
 
-Changes:
-- Ask Watson opens immediately even if the remote/full intelligence module is still initializing.
-- Removed the blocking "still loading" browser alert.
-- Added a local-ready Watson fallback panel with Reconnect Intelligence and Open Settings controls.
-- Automatically uses the full APAI Intelligence panel whenever APAIAgent is ready.
-- Inspection functionality remains available when the AI backend is offline.
-- Service-worker cache bumped to v17.5 so the corrected client is refreshed.
+Client files are in inspect-app/. Upload those files to the GitHub inspect-app folder.
+Backend files are package.json, server.mjs, and render.yaml. Deploy them to a Node.js host with OPENAI_API_KEY set securely.
 
-Deployment:
-Upload the contents of inspect-app/ into the repository inspect-app folder. server.mjs and package.json are backend files and should not be placed in the public inspect-app folder.
+v18 adds working local Watson commands even when the remote service is unavailable:
+- inspection quality review
+- project summary
+- app navigation
+- report preview
+- add common areas with inspector confirmation
+- completion-rule explanations
+- finding/photo queue counts
+
+Remote intelligence adds deeper Q&A, photo analysis, structured field suggestions, product help, and future estimating connectors. All destructive or report-finalizing actions remain inspector-controlled.
