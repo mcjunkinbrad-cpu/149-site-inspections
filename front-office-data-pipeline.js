@@ -18,21 +18,41 @@
     return submit.closest('form') || submit.closest('section') || submit.parentElement;
   }
 
+  function fieldContext(el, root) {
+    const parts = [el.id || '', el.name || '', el.placeholder || '', el.getAttribute('aria-label') || ''];
+    if (el.id) {
+      try { parts.push(root.querySelector(`label[for="${CSS.escape(el.id)}"]`)?.textContent || ''); } catch (_) {}
+    }
+    parts.push(el.closest('label')?.textContent || '');
+    let node = el.parentElement;
+    for (let i = 0; node && node !== root && i < 2; i++, node = node.parentElement) {
+      const clone = node.cloneNode(true);
+      clone.querySelectorAll?.('input,select,textarea,button').forEach(c => c.remove());
+      parts.push(clone.textContent || '');
+    }
+    let prev = el.previousElementSibling;
+    for (let i = 0; prev && i < 2; i++, prev = prev.previousElementSibling) parts.push(prev.textContent || '');
+    return parts.join(' ').replace(/\s+/g, ' ').trim().toLowerCase();
+  }
+
   function findField(root, patterns) {
     const controls = [...root.querySelectorAll('input,select,textarea')];
-    return controls.find((el) => {
-      const id = el.id || '';
-      const name = el.name || '';
-      const ph = el.placeholder || '';
-      const aria = el.getAttribute('aria-label') || '';
-      let label = '';
-      if (id) {
-        try { label = root.querySelector(`label[for="${CSS.escape(id)}"]`)?.textContent || ''; } catch (_) {}
-      }
-      if (!label) label = el.closest('label')?.textContent || '';
-      const hay = `${id} ${name} ${ph} ${aria} ${label}`.toLowerCase();
-      return patterns.some((p) => p.test(hay));
-    });
+    return controls.find((el) => patterns.some((p) => p.test(fieldContext(el, root))));
+  }
+
+  function findExistingFields(root) {
+    const controls = [...root.querySelectorAll('input,select,textarea')].filter(el => !el.closest('#apai-property-details'));
+    const by = (patterns, fallbackIndex) => findField(root, patterns) || controls[fallbackIndex] || null;
+    return {
+      name: by([/full.?name/, /customer.?name/, /your.?name/, /(^|\s)name(\s|$)/], 0),
+      phone: by([/phone/, /telephone/, /(^|\s)tel(\s|$)/], 1),
+      email: by([/email/, /e-mail/], 2),
+      address: by([/property.?address/, /inspection.?address/, /(^|\s)address(\s|$)/], 3),
+      service: by([/inspection.?type/, /service.?type/, /service/], 4),
+      date: by([/preferred.?date/, /scheduled.?date/], 5),
+      time: by([/preferred.?time/, /scheduled.?time/], 6),
+      details: by([/additional.?details/, /customer.?concern/, /concern/, /comment/, /notes?/], 7)
+    };
   }
 
   function makeInput(labelText, name, type = 'text', options = {}) {
@@ -76,39 +96,52 @@
   }
 
   function injectPropertyFields(root) {
-    if (root.querySelector('#apai-property-details')) return;
-    const card = document.createElement('div');
-    card.id = 'apai-property-details';
-    card.className = 'apai-property-card';
-    card.innerHTML = `<h3>Property Details</h3><p>Share what you know. The office can verify or complete missing information.</p>`;
-    const grid = document.createElement('div');
-    grid.className = 'apai-property-grid';
-    [
-      makeInput('Bedrooms', 'bedrooms', 'number', { min: 0, max: 20 }),
-      makeInput('Bathrooms', 'bathrooms', 'number', { min: 0, max: 20, step: .5 }),
-      makeInput('Stories', 'stories', 'number', { min: 1, max: 6 }),
-      makeInput('Approx. Square Footage', 'square_footage', 'number', { min: 0, max: 100000 }),
-      makeInput('Year Built', 'year_built', 'number', { min: 1700, max: 2100 }),
-      makeInput('Garage / Carport', 'garage', 'text', { choices: ['None','Carport','1-car garage','2-car garage','3+ car garage','Detached garage','Unknown'] }),
-      makeInput('Attic', 'attic', 'text', { choices: ['Present','Not present','Unknown'] }),
-      makeInput('Crawlspace', 'crawlspace', 'text', { choices: ['Present','Not present','Unknown'] }),
-      makeInput('Basement', 'basement', 'text', { choices: ['Present','Not present','Unknown'] }),
-      makeInput('Occupancy', 'occupancy', 'text', { choices: ['Occupied','Vacant','New construction','Unknown'] }),
-      makeInput('Utilities', 'utilities', 'text', { choices: ['All on','Partially on','Off','Unknown'] })
-    ].forEach((el) => grid.appendChild(el));
-    card.appendChild(grid);
+    let card = root.querySelector('#apai-property-details');
+    const fields = findExistingFields(root);
+    if (!card) {
+      card = document.createElement('div');
+      card.id = 'apai-property-details';
+      card.className = 'apai-property-card';
+      card.innerHTML = `<h3>Property Details</h3><p>Share what you know. The office can verify or complete missing information.</p>`;
+      const grid = document.createElement('div');
+      grid.className = 'apai-property-grid';
+      [
+        makeInput('Bedrooms', 'bedrooms', 'number', { min: 0, max: 20 }),
+        makeInput('Bathrooms', 'bathrooms', 'number', { min: 0, max: 20, step: .5 }),
+        makeInput('Stories', 'stories', 'number', { min: 1, max: 6 }),
+        makeInput('Approx. Square Footage', 'square_footage', 'number', { min: 0, max: 100000 }),
+        makeInput('Year Built', 'year_built', 'number', { min: 1700, max: 2100 }),
+        makeInput('Garage / Carport', 'garage', 'text', { choices: ['None','Carport','1-car garage','2-car garage','3+ car garage','Detached garage','Unknown'] }),
+        makeInput('Attic', 'attic', 'text', { choices: ['Present','Not present','Unknown'] }),
+        makeInput('Crawlspace', 'crawlspace', 'text', { choices: ['Present','Not present','Unknown'] }),
+        makeInput('Basement', 'basement', 'text', { choices: ['Present','Not present','Unknown'] }),
+        makeInput('Occupancy', 'occupancy', 'text', { choices: ['Occupied','Vacant','New construction','Unknown'] }),
+        makeInput('Utilities', 'utilities', 'text', { choices: ['All on','Partially on','Off','Unknown'] })
+      ].forEach((el) => grid.appendChild(el));
+      card.appendChild(grid);
+    }
 
-    const details = findField(root, [/additional/, /details/, /concern/, /comment/]);
-    const anchor = details?.closest('label,div') || details;
-    if (anchor?.parentNode) anchor.parentNode.insertBefore(card, anchor);
-    else root.appendChild(card);
+    const detailsHolder = fields.details?.closest('label,.form-field,.field,.form-group') || fields.details?.parentElement || fields.details;
+    if (detailsHolder?.parentNode) detailsHolder.parentNode.insertBefore(card, detailsHolder);
+    else if (!card.isConnected) root.appendChild(card);
 
-    const status = document.createElement('div');
-    status.id = STATUS_ID;
-    status.setAttribute('role', 'status');
-    status.setAttribute('aria-live', 'polite');
+    let statusBox = document.getElementById(STATUS_ID);
+    if (!statusBox) {
+      statusBox = document.createElement('div');
+      statusBox.id = STATUS_ID;
+      statusBox.setAttribute('role', 'status');
+      statusBox.setAttribute('aria-live', 'polite');
+    }
     const submit = [...root.querySelectorAll('button,input[type="submit"]')].find((b) => /submit inspection request/i.test(b.value || b.textContent || ''));
-    (submit?.parentNode || root).insertBefore(status, submit || null);
+    let actions = root.querySelector('#apai-request-actions');
+    if (!actions) {
+      actions = document.createElement('div');
+      actions.id = 'apai-request-actions';
+      actions.style.cssText = 'margin-top:18px;display:flex;flex-direction:column;align-items:flex-start;gap:12px';
+      root.appendChild(actions);
+    }
+    actions.appendChild(statusBox);
+    if (submit) actions.appendChild(submit);
   }
 
   function status(message, kind) {
@@ -118,25 +151,23 @@
     box.textContent = message;
   }
 
-  function getValue(root, patterns) {
-    return normalize(findField(root, patterns)?.value);
-  }
+  function valueOf(el) { return normalize(el?.value); }
 
   function collect(root) {
     const propertyData = {};
     root.querySelectorAll('#apai-property-details input,#apai-property-details select').forEach(el => { propertyData[el.name] = normalize(el.value); });
-    const customerName = getValue(root, [/^name$/, /full.?name/, /customer.?name/, /your.?name/]);
+    const f = findExistingFields(root);
     return {
       office_job_id: uid(),
-      customer_name: customerName,
-      phone: getValue(root, [/phone/, /tel/]),
-      email: getValue(root, [/email/]),
-      property_address: getValue(root, [/property.?address/, /^address$/]),
-      service: getValue(root, [/inspection.?type/, /service/]),
-      scheduled_date: getValue(root, [/preferred.?date/, /scheduled.?date/, /date/]),
-      scheduled_time: getValue(root, [/preferred.?time/, /scheduled.?time/, /time/]),
+      customer_name: valueOf(f.name),
+      phone: valueOf(f.phone),
+      email: valueOf(f.email),
+      property_address: valueOf(f.address),
+      service: valueOf(f.service),
+      scheduled_date: valueOf(f.date),
+      scheduled_time: valueOf(f.time),
       status: 'New Lead',
-      customer_concerns: getValue(root, [/additional/, /details/, /concern/, /comment/]),
+      customer_concerns: valueOf(f.details),
       office_notes: '',
       price: null,
       property_data: propertyData,
@@ -229,9 +260,10 @@
       handleSubmit(e, root);
     }, true);
 
-    // Ensure the customer name field has a stable name for the shared pipeline.
-    const name = findField(root, [/^name$/, /full.?name/, /customer.?name/, /your.?name/]);
-    if (name && !name.name) name.name = 'customer_name';
+    // Give existing controls stable pipeline names without changing the visual form.
+    const f = findExistingFields(root);
+    const stableNames = { name:'customer_name', phone:'phone', email:'email', address:'property_address', service:'service', date:'scheduled_date', time:'scheduled_time', details:'customer_concerns' };
+    Object.entries(stableNames).forEach(([key, fieldName]) => { if (f[key] && !f[key].name) f[key].name = fieldName; });
   }
 
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init, { once: true });
