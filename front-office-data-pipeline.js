@@ -1,15 +1,13 @@
-/* APAI Front Office direct intake pipeline v2.2
-   Direct Supabase intake, correct field mapping, full-width property details,
-   customer-friendly confirmation, and no false-success state.
+/* APAI Front Office direct intake pipeline v2
+   Replaces legacy mailto submission with local/cloud intake and adds property fields.
 */
 (() => {
   'use strict';
 
   const STORAGE_KEY = 'apai_front_office_intake_v1';
   const STATUS_ID = 'apai-request-status';
-  const SUPABASE_URL = 'https://vldwvrwyhltfawmmzgfx.supabase.co';
-  const SUPABASE_KEY = 'sb_publishable_bhmmYzNxdhEXk8AbFmIwsQ_H5Y_hQoF';
 
+  const text = (el) => (el?.textContent || '').trim().toLowerCase();
   const normalize = (s) => String(s || '').trim();
   const uid = () => `APAI-${Date.now().toString(36).toUpperCase()}-${Math.random().toString(36).slice(2, 6).toUpperCase()}`;
 
@@ -26,35 +24,41 @@
       try { parts.push(root.querySelector(`label[for="${CSS.escape(el.id)}"]`)?.textContent || ''); } catch (_) {}
     }
     parts.push(el.closest('label')?.textContent || '');
-    let node = el.parentElement;
-    for (let i = 0; node && node !== root && i < 2; i++, node = node.parentElement) {
-      const clone = node.cloneNode(true);
-      clone.querySelectorAll?.('input,select,textarea,button').forEach(c => c.remove());
-      parts.push(clone.textContent || '');
-    }
-    let prev = el.previousElementSibling;
-    for (let i = 0; prev && i < 2; i++, prev = prev.previousElementSibling) parts.push(prev.textContent || '');
+    const prev = el.previousElementSibling;
+    if (prev && !prev.matches('input,select,textarea,button')) parts.push(prev.textContent || '');
     return parts.join(' ').replace(/\s+/g, ' ').trim().toLowerCase();
   }
 
-  function findField(root, patterns) {
-    const controls = [...root.querySelectorAll('input,select,textarea')];
-    return controls.find((el) => patterns.some((p) => p.test(fieldContext(el, root))));
+  function findField(root, patterns, controls) {
+    const list = controls || [...root.querySelectorAll('input,select,textarea')];
+    return list.find((el) => patterns.some((p) => p.test(fieldContext(el, root))));
   }
 
   function findExistingFields(root) {
     const controls = [...root.querySelectorAll('input,select,textarea')].filter(el => !el.closest('#apai-property-details'));
-    const by = (patterns, fallbackIndex) => findField(root, patterns) || controls[fallbackIndex] || null;
-    return {
-      name: by([/full.?name/, /customer.?name/, /your.?name/, /(^|\s)name(\s|$)/], 0),
-      phone: by([/phone/, /telephone/, /(^|\s)tel(\s|$)/], 1),
-      email: by([/email/, /e-mail/], 2),
-      address: by([/property.?address/, /inspection.?address/, /(^|\s)address(\s|$)/], 3),
-      service: by([/inspection.?type/, /service.?type/, /service/], 4),
-      date: by([/preferred.?date/, /scheduled.?date/], 5),
-      time: by([/preferred.?time/, /scheduled.?time/], 6),
-      details: by([/additional.?details/, /customer.?concern/, /concern/, /comment/, /notes?/], 7)
+    const exact = (selectors) => {
+      for (const selector of selectors) {
+        const el = root.querySelector(selector);
+        if (el && !el.closest('#apai-property-details')) return el;
+      }
+      return null;
     };
+    const byContext = (patterns) => findField(root, patterns, controls);
+    const fields = {
+      name: exact(['#customer_name','#customer-name','#full_name','#full-name','[name="customer_name"]','[name="full_name"]','[name="name"]']) || byContext([/\bcustomer.?name\b/, /\bfull.?name\b/, /\byour.?name\b/]),
+      phone: exact(['#phone','#customer_phone','#customer-phone','[name="phone"]','[name="customer_phone"]','input[type="tel"]']) || controls.find(el => el.matches('input[type="tel"]')) || byContext([/\bphone\b/, /\btelephone\b/]),
+      email: exact(['#email','#customer_email','#customer-email','[name="email"]','[name="customer_email"]','input[type="email"]']) || controls.find(el => el.matches('input[type="email"]')) || byContext([/\be-?mail\b/]),
+      address: exact(['#property_address','#property-address','#inspection_address','#inspection-address','[name="property_address"]','[name="inspection_address"]']) || byContext([/\bproperty.?address\b/, /\binspection.?address\b/]),
+      service: exact(['#service','#inspection_type','#inspection-type','#service_type','#service-type','[name="service"]','[name="inspection_type"]','[name="service_type"]']) || byContext([/\binspection.?type\b/, /\bservice.?type\b/]),
+      date: exact(['#scheduled_date','#scheduled-date','#preferred_date','#preferred-date','[name="scheduled_date"]','[name="preferred_date"]','input[type="date"]']) || controls.find(el => el.matches('input[type="date"]')),
+      time: exact(['#scheduled_time','#scheduled-time','#preferred_time','#preferred-time','[name="scheduled_time"]','[name="preferred_time"]','input[type="time"]']) || controls.find(el => el.matches('input[type="time"]')) || byContext([/\bpreferred.?time\b/, /\bscheduled.?time\b/]),
+      details: exact(['#customer_concerns','#customer-concerns','#additional_details','#additional-details','[name="customer_concerns"]','[name="additional_details"]']) || byContext([/\badditional.?details\b/, /\bcustomer.?concerns?\b/]) || controls.find(el => el.matches('textarea'))
+    };
+    const fallbackText = controls.filter(el => el.matches('input:not([type]),input[type="text"]'));
+    if (!fields.name) fields.name = fallbackText[0] || null;
+    const canonicalNames = { name:'customer_name', phone:'phone', email:'email', address:'property_address', service:'service', date:'scheduled_date', time:'scheduled_time', details:'customer_concerns' };
+    Object.entries(canonicalNames).forEach(([key, fieldName]) => { if (fields[key]) fields[key].name = fieldName; });
+    return fields;
   }
 
   function makeInput(labelText, name, type = 'text', options = {}) {
@@ -85,33 +89,26 @@
     const style = document.createElement('style');
     style.id = 'apai-pipeline-style';
     style.textContent = `
-      .apai-property-card{grid-column:1/-1!important;width:100%;margin:18px 0;padding:18px;border:1px solid rgba(47,186,255,.55);border-radius:18px;background:linear-gradient(145deg,rgba(8,28,47,.96),rgba(4,17,31,.96));box-shadow:0 12px 30px rgba(0,0,0,.3),inset 0 1px 0 rgba(255,255,255,.05)}
+      .apai-property-card{margin:18px 0;padding:18px;border:1px solid rgba(47,186,255,.55);border-radius:18px;background:linear-gradient(145deg,rgba(8,28,47,.96),rgba(4,17,31,.96));box-shadow:0 12px 30px rgba(0,0,0,.3),inset 0 1px 0 rgba(255,255,255,.05)}
       .apai-property-card h3{margin:0 0 6px;color:#f4f8fc;letter-spacing:.04em}.apai-property-card p{margin:0 0 14px;color:#a9bdd1;font-size:.92rem}
       .apai-property-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}.apai-pipeline-field{display:flex;flex-direction:column;gap:6px;color:#dfeaf4;font-weight:700;font-size:.86rem}
       .apai-pipeline-field input,.apai-pipeline-field select{width:100%;min-height:48px;padding:11px 13px;color:#f7fbff;background:#061726;border:1px solid #287fb0;border-radius:12px;outline:none;color-scheme:dark}
       .apai-pipeline-field input:focus,.apai-pipeline-field select:focus{border-color:#59c9ff;box-shadow:0 0 0 3px rgba(40,181,255,.18),0 0 18px rgba(40,181,255,.3)}
       input[type="date"]{color-scheme:dark}input[type="date"]::-webkit-calendar-picker-indicator{filter:invert(87%) sepia(54%) saturate(1127%) hue-rotate(169deg) brightness(105%);opacity:1;cursor:pointer;width:22px;height:22px}
-      #${STATUS_ID}{grid-column:1/-1;display:none;margin:14px 0;padding:16px 18px;border-radius:14px;font-weight:800;line-height:1.45}#${STATUS_ID}.show{display:block}#${STATUS_ID}.ok{color:#dfffea;border:1px solid #37d685;background:rgba(13,100,63,.28)}#${STATUS_ID}.err{color:#ffe7e7;border:1px solid #ff6b6b;background:rgba(120,25,25,.32)}#${STATUS_ID}.busy{color:#eaf8ff;border:1px solid #42bdf5;background:rgba(21,101,145,.28)}
-      #apai-request-actions{grid-column:1/-1!important;width:100%;margin-top:18px!important;display:flex!important;flex-direction:column!important;align-items:stretch!important;gap:12px!important}
-      #apai-request-actions button,#apai-request-actions input[type="submit"]{align-self:flex-start}
+      #${STATUS_ID}{display:none;margin:14px 0;padding:14px 16px;border-radius:14px;font-weight:800;line-height:1.45}#${STATUS_ID}.show{display:block}#${STATUS_ID}.ok{color:#dfffea;border:1px solid #37d685;background:rgba(13,100,63,.28)}#${STATUS_ID}.err{color:#ffe7e7;border:1px solid #ff6b6b;background:rgba(120,25,25,.32)}#${STATUS_ID}.busy{color:#eaf8ff;border:1px solid #42bdf5;background:rgba(21,101,145,.28)}
       @media(max-width:760px){.apai-property-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}@media(max-width:460px){.apai-property-grid{grid-template-columns:1fr}}
     `;
     document.head.appendChild(style);
   }
 
-  function controlHolder(el) {
-    if (!el) return null;
-    return el.closest('label,.form-field,.field,.form-group,.input-group') || el.parentElement || el;
-  }
-
   function injectPropertyFields(root) {
-    const fields = findExistingFields(root);
     let card = root.querySelector('#apai-property-details');
+    const fields = findExistingFields(root);
     if (!card) {
       card = document.createElement('div');
       card.id = 'apai-property-details';
       card.className = 'apai-property-card';
-      card.innerHTML = `<h3>Property Details</h3><p>Share what you know. Our office can verify or complete anything you are unsure about.</p>`;
+      card.innerHTML = `<h3>Property Details</h3><p>Share what you know. The office can verify or complete missing information.</p>`;
       const grid = document.createElement('div');
       grid.className = 'apai-property-grid';
       [
@@ -126,15 +123,13 @@
         makeInput('Basement', 'basement', 'text', { choices: ['Present','Not present','Unknown'] }),
         makeInput('Occupancy', 'occupancy', 'text', { choices: ['Occupied','Vacant','New construction','Unknown'] }),
         makeInput('Utilities', 'utilities', 'text', { choices: ['All on','Partially on','Off','Unknown'] })
-      ].forEach(el => grid.appendChild(el));
+      ].forEach((el) => grid.appendChild(el));
       card.appendChild(grid);
     }
 
-    const detailsHolder = controlHolder(fields.details);
-    if (!card.isConnected) {
-      if (detailsHolder?.parentNode) detailsHolder.parentNode.insertBefore(card, detailsHolder);
-      else root.appendChild(card);
-    }
+    const detailsHolder = fields.details?.closest('label,.form-field,.field,.form-group') || fields.details?.parentElement || fields.details;
+    if (detailsHolder?.parentNode) detailsHolder.parentNode.insertBefore(card, detailsHolder);
+    else if (!card.isConnected) root.appendChild(card);
 
     let statusBox = document.getElementById(STATUS_ID);
     if (!statusBox) {
@@ -143,14 +138,12 @@
       statusBox.setAttribute('role', 'status');
       statusBox.setAttribute('aria-live', 'polite');
     }
-
     const submit = [...root.querySelectorAll('button,input[type="submit"]')].find((b) => /submit inspection request/i.test(b.value || b.textContent || ''));
     let actions = root.querySelector('#apai-request-actions');
     if (!actions) {
       actions = document.createElement('div');
       actions.id = 'apai-request-actions';
-      root.appendChild(actions);
-    } else if (actions.parentElement !== root) {
+      actions.style.cssText = 'margin-top:18px;display:flex;flex-direction:column;align-items:flex-start;gap:12px';
       root.appendChild(actions);
     }
     actions.appendChild(statusBox);
@@ -161,7 +154,7 @@
     const box = document.getElementById(STATUS_ID);
     if (!box) return;
     box.className = `show ${kind}`;
-    box.innerHTML = message;
+    box.textContent = message;
   }
 
   function valueOf(el) { return normalize(el?.value); }
@@ -170,6 +163,9 @@
     const propertyData = {};
     root.querySelectorAll('#apai-property-details input,#apai-property-details select').forEach(el => { propertyData[el.name] = normalize(el.value); });
     const f = findExistingFields(root);
+    const rawDate = valueOf(f.date);
+    const safeDate = /^\d{4}-\d{2}-\d{2}$/.test(rawDate) ? rawDate : null;
+    const rawTime = valueOf(f.time);
     return {
       office_job_id: uid(),
       customer_name: valueOf(f.name),
@@ -177,13 +173,14 @@
       email: valueOf(f.email),
       property_address: valueOf(f.address),
       service: valueOf(f.service),
-      scheduled_date: valueOf(f.date) || null,
-      scheduled_time: valueOf(f.time) || null,
+      scheduled_date: safeDate,
+      scheduled_time: rawTime || null,
       status: 'New Lead',
       customer_concerns: valueOf(f.details),
       office_notes: '',
       price: null,
       property_data: propertyData,
+      source: 'Front Office',
       created_at: new Date().toISOString(),
       updated_at: new Date().toISOString()
     };
@@ -200,38 +197,18 @@
   }
 
   function saveLocal(data) {
-    try {
-      const list = JSON.parse(localStorage.getItem(STORAGE_KEY) || '[]');
-      list.unshift(data);
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(list.slice(0, 100)));
-      localStorage.setItem('apai_last_front_office_request', JSON.stringify(data));
-    } catch (_) {}
+    const list = JSON.parse(localStorage.getItem(STORAGE_KEY) || '[]');
+    list.unshift(data);
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(list.slice(0, 100)));
+    localStorage.setItem('apai_last_front_office_request', JSON.stringify(data));
   }
 
   async function saveCloud(data) {
-    const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), 15000);
-    try {
-      const response = await fetch(`${SUPABASE_URL}/rest/v1/apai_jobs`, {
-        method: 'POST',
-        signal: controller.signal,
-        headers: {
-          apikey: SUPABASE_KEY,
-          Authorization: `Bearer ${SUPABASE_KEY}`,
-          'Content-Type': 'application/json',
-          Prefer: 'return=minimal'
-        },
-        body: JSON.stringify(data)
-      });
-      if (!response.ok) {
-        let detail = '';
-        try { detail = await response.text(); } catch (_) {}
-        throw new Error(`Submission failed (${response.status})${detail ? `: ${detail}` : ''}`);
-      }
-      return true;
-    } finally {
-      clearTimeout(timeout);
-    }
+    const clients = [window.apaiSupabase, window.supabaseClient, window.sbClient].filter(c => c && typeof c.from === 'function');
+    if (!clients.length) throw new Error('Supabase connection is unavailable. Please try again or call APAI.');
+    const { error } = await clients[0].from('apai_jobs').insert([data]);
+    if (error) throw error;
+    return { cloud: true };
   }
 
   function disableLegacyMailto(root) {
@@ -252,22 +229,23 @@
       return false;
     }
 
-    const button = [...root.querySelectorAll('button,input[type="submit"]')].find((b) => /submit inspection request/i.test(b.value || b.textContent || ''));
-    if (button) button.disabled = true;
     status('Submitting your inspection request…', 'busy');
-
+    saveLocal(data);
     try {
       await saveCloud(data);
-      saveLocal(data);
-      window.dispatchEvent(new CustomEvent('apai:front-office-request', { detail: data }));
-      status(`<strong>Inspection Request Received ✓</strong><br>Thank you for choosing American Property Adjusting &amp; Inspection.<br><span style="font-weight:600">We have your request and property information. Our team will review the details and contact you to confirm scheduling.</span>`, 'ok');
-      if (root.tagName === 'FORM') root.reset();
     } catch (error) {
       console.error('APAI cloud intake failed:', error);
-      saveLocal(data);
-      status(`<strong>We couldn't submit your request yet.</strong><br>Please check your connection and try again. If the problem continues, call APAI directly.`, 'err');
-    } finally {
-      if (button) button.disabled = false;
+      status('We could not submit your request. Please try again or call APAI for assistance.', 'err');
+      return false;
+    }
+
+    window.dispatchEvent(new CustomEvent('apai:front-office-request', { detail: data }));
+    status('Inspection Request Received ✓ Thank you for choosing APAI. Our team will review your information and contact you to confirm scheduling.', 'ok');
+
+    const button = [...root.querySelectorAll('button,input[type="submit"]')].find((b) => /submit inspection request/i.test(b.value || b.textContent || ''));
+    if (button) {
+      button.disabled = true;
+      setTimeout(() => { button.disabled = false; }, 2500);
     }
     return false;
   }
@@ -279,16 +257,16 @@
     injectPropertyFields(root);
     disableLegacyMailto(root);
 
+    // Capture phase intentionally prevents the legacy mailto submit handler.
     root.addEventListener('submit', (e) => handleSubmit(e, root), true);
     const submit = [...root.querySelectorAll('button,input[type="submit"]')].find((b) => /submit inspection request/i.test(b.value || b.textContent || ''));
     if (submit) submit.addEventListener('click', (e) => {
-      if (submit.form) return;
+      if (submit.form) return; // the capture submit handler will run
       handleSubmit(e, root);
     }, true);
 
-    const f = findExistingFields(root);
-    const stableNames = { name:'customer_name', phone:'phone', email:'email', address:'property_address', service:'service', date:'scheduled_date', time:'scheduled_time', details:'customer_concerns' };
-    Object.entries(stableNames).forEach(([key, fieldName]) => { if (f[key] && !f[key].name) f[key].name = fieldName; });
+    // Resolve and assign stable field names once during initialization.
+    findExistingFields(root);
   }
 
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init, { once: true });
