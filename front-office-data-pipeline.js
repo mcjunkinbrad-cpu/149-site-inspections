@@ -1,4 +1,4 @@
-/* APAI Front Office direct intake pipeline v2
+/* APAI Front Office direct intake pipeline v2.4 - verified cloud connection
    Replaces legacy mailto submission with local/cloud intake and adds property fields.
 */
 (() => {
@@ -18,49 +18,44 @@
     return submit.closest('form') || submit.closest('section') || submit.parentElement;
   }
 
-  function fieldContext(el, root) {
-    const parts = [el.id || '', el.name || '', el.placeholder || '', el.getAttribute('aria-label') || ''];
+  function directFieldText(el, root) {
+    const values = [
+      el.id || '',
+      el.name || '',
+      el.placeholder || '',
+      el.getAttribute('aria-label') || '',
+      el.getAttribute('autocomplete') || ''
+    ];
     if (el.id) {
-      try { parts.push(root.querySelector(`label[for="${CSS.escape(el.id)}"]`)?.textContent || ''); } catch (_) {}
+      try { values.push(root.querySelector(`label[for="${CSS.escape(el.id)}"]`)?.textContent || ''); } catch (_) {}
     }
-    parts.push(el.closest('label')?.textContent || '');
-    const prev = el.previousElementSibling;
-    if (prev && !prev.matches('input,select,textarea,button')) parts.push(prev.textContent || '');
-    return parts.join(' ').replace(/\s+/g, ' ').trim().toLowerCase();
+    values.push(el.closest('label')?.textContent || '');
+    return values.join(' ').replace(/\s+/g, ' ').trim().toLowerCase();
   }
-
-  function findField(root, patterns, controls) {
-    const list = controls || [...root.querySelectorAll('input,select,textarea')];
-    return list.find((el) => patterns.some((p) => p.test(fieldContext(el, root))));
+  function findDirect(root, tests, filter = () => true) {
+    const controls = [...root.querySelectorAll('input,select,textarea')]
+      .filter(el => !el.closest('#apai-property-details'))
+      .filter(filter);
+    return controls.find(el => tests.some(re => re.test(directFieldText(el, root)))) || null;
   }
-
   function findExistingFields(root) {
-    const controls = [...root.querySelectorAll('input,select,textarea')].filter(el => !el.closest('#apai-property-details'));
-    const exact = (selectors) => {
-      for (const selector of selectors) {
-        const el = root.querySelector(selector);
-        if (el && !el.closest('#apai-property-details')) return el;
-      }
-      return null;
+    const controls = [...root.querySelectorAll('input,select,textarea')]
+      .filter(el => !el.closest('#apai-property-details'));
+    const textControls = controls.filter(el => !['date','time','submit','button','hidden'].includes((el.type || '').toLowerCase()));
+    const byExactName = names => controls.find(el => names.includes(String(el.name || '').toLowerCase()) || names.includes(String(el.id || '').toLowerCase())) || null;
+    const dateInput = controls.find(el => (el.type || '').toLowerCase() === 'date') || null;
+    const timeInput = controls.find(el => (el.type || '').toLowerCase() === 'time') || null;
+    return {
+      name: byExactName(['customer_name','fullname','full_name','name']) || findDirect(root, [/full\s*name/, /customer\s*name/, /your\s*name/, /^name$/]),
+      phone: byExactName(['phone','telephone','tel']) || findDirect(root, [/phone/, /telephone/]),
+      email: byExactName(['email','e-mail']) || findDirect(root, [/email/, /e-mail/], el => (el.type || '').toLowerCase() === 'email') || controls.find(el => (el.type || '').toLowerCase() === 'email') || null,
+      address: byExactName(['property_address','inspection_address','address']) || findDirect(root, [/property\s*address/, /inspection\s*address/]),
+      service: byExactName(['service','inspection_type','service_type']) || findDirect(root, [/inspection\s*type/, /service\s*type/, /^service$/]),
+      date: byExactName(['scheduled_date','preferred_date','date']) || dateInput,
+      time: byExactName(['scheduled_time','preferred_time','time']) || timeInput,
+      details: byExactName(['customer_concerns','additional_details','details','comments','notes']) || findDirect(root, [/additional\s*details/, /customer\s*concerns?/, /^concerns?$/, /^comments?$/, /^notes?$/], el => el.tagName === 'TEXTAREA') || controls.find(el => el.tagName === 'TEXTAREA') || null
     };
-    const byContext = (patterns) => findField(root, patterns, controls);
-    const fields = {
-      name: exact(['#customer_name','#customer-name','#full_name','#full-name','[name="customer_name"]','[name="full_name"]','[name="name"]']) || byContext([/\bcustomer.?name\b/, /\bfull.?name\b/, /\byour.?name\b/]),
-      phone: exact(['#phone','#customer_phone','#customer-phone','[name="phone"]','[name="customer_phone"]','input[type="tel"]']) || controls.find(el => el.matches('input[type="tel"]')) || byContext([/\bphone\b/, /\btelephone\b/]),
-      email: exact(['#email','#customer_email','#customer-email','[name="email"]','[name="customer_email"]','input[type="email"]']) || controls.find(el => el.matches('input[type="email"]')) || byContext([/\be-?mail\b/]),
-      address: exact(['#property_address','#property-address','#inspection_address','#inspection-address','[name="property_address"]','[name="inspection_address"]']) || byContext([/\bproperty.?address\b/, /\binspection.?address\b/]),
-      service: exact(['#service','#inspection_type','#inspection-type','#service_type','#service-type','[name="service"]','[name="inspection_type"]','[name="service_type"]']) || byContext([/\binspection.?type\b/, /\bservice.?type\b/]),
-      date: exact(['#scheduled_date','#scheduled-date','#preferred_date','#preferred-date','[name="scheduled_date"]','[name="preferred_date"]','input[type="date"]']) || controls.find(el => el.matches('input[type="date"]')),
-      time: exact(['#scheduled_time','#scheduled-time','#preferred_time','#preferred-time','[name="scheduled_time"]','[name="preferred_time"]','input[type="time"]']) || controls.find(el => el.matches('input[type="time"]')) || byContext([/\bpreferred.?time\b/, /\bscheduled.?time\b/]),
-      details: exact(['#customer_concerns','#customer-concerns','#additional_details','#additional-details','[name="customer_concerns"]','[name="additional_details"]']) || byContext([/\badditional.?details\b/, /\bcustomer.?concerns?\b/]) || controls.find(el => el.matches('textarea'))
-    };
-    const fallbackText = controls.filter(el => el.matches('input:not([type]),input[type="text"]'));
-    if (!fields.name) fields.name = fallbackText[0] || null;
-    const canonicalNames = { name:'customer_name', phone:'phone', email:'email', address:'property_address', service:'service', date:'scheduled_date', time:'scheduled_time', details:'customer_concerns' };
-    Object.entries(canonicalNames).forEach(([key, fieldName]) => { if (fields[key]) fields[key].name = fieldName; });
-    return fields;
   }
-
   function makeInput(labelText, name, type = 'text', options = {}) {
     const wrap = document.createElement('label');
     wrap.className = 'apai-pipeline-field';
@@ -159,13 +154,14 @@
 
   function valueOf(el) { return normalize(el?.value); }
 
+  function cleanDate(value) {
+    const v = normalize(value);
+    return /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : null;
+  }
   function collect(root) {
     const propertyData = {};
     root.querySelectorAll('#apai-property-details input,#apai-property-details select').forEach(el => { propertyData[el.name] = normalize(el.value); });
     const f = findExistingFields(root);
-    const rawDate = valueOf(f.date);
-    const safeDate = /^\d{4}-\d{2}-\d{2}$/.test(rawDate) ? rawDate : null;
-    const rawTime = valueOf(f.time);
     return {
       office_job_id: uid(),
       customer_name: valueOf(f.name),
@@ -173,8 +169,8 @@
       email: valueOf(f.email),
       property_address: valueOf(f.address),
       service: valueOf(f.service),
-      scheduled_date: safeDate,
-      scheduled_time: rawTime || null,
+      scheduled_date: cleanDate(valueOf(f.date)),
+      scheduled_time: valueOf(f.time) || null,
       status: 'New Lead',
       customer_concerns: valueOf(f.details),
       office_notes: '',
@@ -185,7 +181,6 @@
       updated_at: new Date().toISOString()
     };
   }
-
   function validate(data) {
     const missing = [];
     if (!data.customer_name) missing.push('Name');
@@ -204,13 +199,29 @@
   }
 
   async function saveCloud(data) {
-    const clients = [window.apaiSupabase, window.supabaseClient, window.sbClient].filter(c => c && typeof c.from === 'function');
-    if (!clients.length) throw new Error('Supabase connection is unavailable. Please try again or call APAI.');
-    const { error } = await clients[0].from('apai_jobs').insert([data]);
-    if (error) throw error;
+    const SUPABASE_URL = 'https://vldwvrwyhltfawmmzgfx.supabase.co';
+    const SUPABASE_KEY = 'sb_publishable_bhmmYzNxdhEXk8AbFmIwsQ_H5Y_hQoF';
+    const response = await fetch(`${SUPABASE_URL}/rest/v1/apai_jobs`, {
+      method: 'POST',
+      headers: {
+        apikey: SUPABASE_KEY,
+        Authorization: `Bearer ${SUPABASE_KEY}`,
+        'Content-Type': 'application/json',
+        Prefer: 'return=minimal'
+      },
+      body: JSON.stringify(data)
+    });
+    if (!response.ok) {
+      const raw = await response.text();
+      let detail = raw;
+      try {
+        const parsed = raw ? JSON.parse(raw) : {};
+        detail = parsed.message || parsed.error_description || parsed.hint || raw;
+      } catch (_) {}
+      throw new Error(detail || `Request failed (${response.status})`);
+    }
     return { cloud: true };
   }
-
   function disableLegacyMailto(root) {
     root.querySelectorAll('a[href^="mailto:"]').forEach(a => {
       if (/inspection|request|schedule/i.test(`${a.textContent} ${a.getAttribute('href')}`)) a.removeAttribute('href');
@@ -221,35 +232,30 @@
     event.preventDefault();
     event.stopPropagation();
     event.stopImmediatePropagation();
-
     const data = collect(root);
     const missing = validate(data);
     if (missing.length) {
       status(`Please complete: ${missing.join(', ')}.`, 'err');
       return false;
     }
-
     status('Submitting your inspection request…', 'busy');
-    saveLocal(data);
+    const button = [...root.querySelectorAll('button,input[type="submit"]')].find((b) => /submit inspection request/i.test(b.value || b.textContent || ''));
+    if (button) button.disabled = true;
     try {
       await saveCloud(data);
+      saveLocal(data);
+      window.dispatchEvent(new CustomEvent('apai:front-office-request', { detail: data }));
+      status('Inspection Request Received ✓ Thank you for choosing American Property Adjusting & Inspection. Our team will review your information and contact you to confirm scheduling.', 'ok');
+      if (root.tagName === 'FORM') root.reset();
     } catch (error) {
       console.error('APAI cloud intake failed:', error);
-      status('We could not submit your request. Please try again or call APAI for assistance.', 'err');
-      return false;
-    }
-
-    window.dispatchEvent(new CustomEvent('apai:front-office-request', { detail: data }));
-    status('Inspection Request Received ✓ Thank you for choosing APAI. Our team will review your information and contact you to confirm scheduling.', 'ok');
-
-    const button = [...root.querySelectorAll('button,input[type="submit"]')].find((b) => /submit inspection request/i.test(b.value || b.textContent || ''));
-    if (button) {
-      button.disabled = true;
-      setTimeout(() => { button.disabled = false; }, 2500);
+      localStorage.setItem('apai_last_failed_front_office_request', JSON.stringify(data));
+      status(`We couldn't submit your request. ${error.message || 'Please try again or call APAI.'}`, 'err');
+    } finally {
+      if (button) button.disabled = false;
     }
     return false;
   }
-
   function init() {
     injectStyles();
     const root = findRequestForm();
@@ -265,8 +271,10 @@
       handleSubmit(e, root);
     }, true);
 
-    // Resolve and assign stable field names once during initialization.
-    findExistingFields(root);
+    // Give existing controls stable pipeline names without changing the visual form.
+    const f = findExistingFields(root);
+    const stableNames = { name:'customer_name', phone:'phone', email:'email', address:'property_address', service:'service', date:'scheduled_date', time:'scheduled_time', details:'customer_concerns' };
+    Object.entries(stableNames).forEach(([key, fieldName]) => { if (f[key] && !f[key].name) f[key].name = fieldName; });
   }
 
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init, { once: true });
