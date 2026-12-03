@@ -1,28 +1,27 @@
-/* APAI Back Office Data Pipeline v1.2 - connected + freeze-safe
+/* APAI Back Office Data Pipeline v1.3
    Front Office -> Back Office -> Inspection App
-   Designed for the current APAI back-office.html globals.
+   Uses the verified American Property Supabase project configuration.
 */
 (() => {
   'use strict';
+  if (window.__APAI_BACKOFFICE_PIPELINE_V13__) return;
+  window.__APAI_BACKOFFICE_PIPELINE_V13__ = true;
 
-  if (window.__APAI_BACKOFFICE_PIPELINE_V12__) return;
-  window.__APAI_BACKOFFICE_PIPELINE_V12__ = true;
-
-  const PIPELINE_TABLE = 'apai_jobs';
+  const SUPABASE_URL = 'https://vldwvrwyhltfawmmzgfx.supabase.co';
+  const SUPABASE_KEY = 'sb_publishable_bhmmYzNxdhEXk8AbFmIwsQ_H5Y_hQoF';
+  const TABLE = 'apai_jobs';
   const HANDOFF_KEY = 'apai_office_inspection_handoffs_v1';
-  const FETCH_TIMEOUT_MS = 12000;
+  const FETCH_TIMEOUT_MS = 15000;
+
   let loading = false;
   let intakeJobs = [];
   let selectedIntake = null;
 
-  const html = value => String(value ?? '').replace(/[&<>"']/g, c => ({
+  const byId = id => document.getElementById(id);
+  const esc = value => String(value ?? '').replace(/[&<>"']/g, c => ({
     '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
   })[c]);
-
-  const getGlobal = name => window[name];
-  const getToken = () => getGlobal('token') || sessionStorage.getItem('apai_supabase_token') || '';
-  const getSupabaseUrl = () => getGlobal('SUPABASE_URL') || 'https://vldwvrwyhltfawmmzgfx.supabase.co';
-  const getSupabaseKey = () => getGlobal('SUPABASE_KEY') || 'sb_publishable_bhmmYzNxdhEXk8AbFmIwsQ_H5Y_hQoF';
+  const getToken = () => sessionStorage.getItem('apai_supabase_token') || '';
 
   function withTimeout(ms = FETCH_TIMEOUT_MS) {
     const controller = new AbortController();
@@ -33,16 +32,14 @@
   async function api(path, options = {}) {
     const token = getToken();
     if (!token) throw new Error('Sign in to the Back Office before loading Front Office requests.');
-    const key = getSupabaseKey();
-    if (!key) throw new Error('Supabase connection is not configured.');
     const timeout = withTimeout();
     try {
-      const response = await fetch(getSupabaseUrl() + path, {
+      const response = await fetch(SUPABASE_URL + path, {
         ...options,
         signal: timeout.controller.signal,
         headers: {
-          apikey: key,
-          Authorization: 'Bearer ' + token,
+          apikey: SUPABASE_KEY,
+          Authorization: `Bearer ${token}`,
           'Content-Type': 'application/json',
           Prefer: options.prefer || 'return=representation',
           ...(options.headers || {})
@@ -57,7 +54,7 @@
       }
       return body;
     } catch (error) {
-      if (error?.name === 'AbortError') throw new Error('The request timed out. Try Refresh again.');
+      if (error?.name === 'AbortError') throw new Error('The request timed out. Select Refresh Requests to try again.');
       throw error;
     } finally {
       timeout.clear();
@@ -65,7 +62,7 @@
   }
 
   function ensureStyles() {
-    if (document.getElementById('apaiPipelineStyles')) return;
+    if (byId('apaiPipelineStyles')) return;
     const style = document.createElement('style');
     style.id = 'apaiPipelineStyles';
     style.textContent = `
@@ -83,10 +80,10 @@
     document.head.appendChild(style);
   }
 
-  function ensurePipelinePanel() {
-    const leadsPage = document.getElementById('leads');
+  function ensurePanel() {
+    const leadsPage = byId('leads');
     if (!leadsPage) return null;
-    let wrap = document.getElementById('apaiFrontOfficePipeline');
+    let wrap = byId('apaiFrontOfficePipeline');
     if (wrap) return wrap;
     wrap = document.createElement('section');
     wrap.id = 'apaiFrontOfficePipeline';
@@ -100,36 +97,42 @@
         </div>
         <button type="button" class="btn" id="apaiPipelineRefresh">Refresh Requests</button>
       </div>
-      <div id="apaiPipelineStatus" class="apai-pipeline-status">Open Lead Inbox or select Refresh Requests.</div>
+      <div id="apaiPipelineStatus" class="apai-pipeline-status">Ready to load Front Office requests.</div>
       <div id="apaiPipelineGrid" class="apai-pipeline-grid"></div>`;
     const head = leadsPage.querySelector('.head');
     if (head) head.insertAdjacentElement('afterend', wrap); else leadsPage.prepend(wrap);
-    wrap.querySelector('#apaiPipelineRefresh').addEventListener('click', () => loadPipeline(true));
+    byId('apaiPipelineRefresh').addEventListener('click', () => loadPipeline(true));
     return wrap;
   }
 
   function renderPipeline(message = '') {
-    const wrap = ensurePipelinePanel();
+    const wrap = ensurePanel();
     if (!wrap) return;
-    const status = wrap.querySelector('#apaiPipelineStatus');
-    const grid = wrap.querySelector('#apaiPipelineGrid');
+    const status = byId('apaiPipelineStatus');
+    const grid = byId('apaiPipelineGrid');
     if (message) status.textContent = message;
-    const open = intakeJobs.filter(j => !['Inspection Created', 'Cancelled'].includes(j.status));
-    if (!open.length) {
+    status.classList.remove('apai-pipeline-error');
+    const openJobs = intakeJobs.filter(job => !['Inspection Created', 'Cancelled'].includes(job.status));
+    if (!openJobs.length) {
       grid.innerHTML = '<div class="muted">No Front Office requests are waiting for review.</div>';
       return;
     }
-    grid.innerHTML = open.map(j => {
-      const p = j.property_data || {};
+    grid.innerHTML = openJobs.map(job => {
+      const p = job.property_data || {};
+      const details = [
+        p.bedrooms && `${p.bedrooms} bed`,
+        p.bathrooms && `${p.bathrooms} bath`,
+        p.stories && `${p.stories} stories`
+      ].filter(Boolean).join(' · ');
       return `<article class="apai-intake-card">
-        <span class="apai-intake-badge">${html(j.status || 'New Lead')}</span>
-        <h3>${html(j.customer_name || 'Customer')}</h3>
-        <div class="apai-intake-meta">${html(j.phone || '')}${j.email ? ' · ' + html(j.email) : ''}</div>
-        <div><b>${html(j.service || 'Inspection Request')}</b></div>
-        <div class="apai-intake-meta">${html(j.property_address || 'Address pending')}</div>
-        <div class="apai-intake-meta">${html([p.bedrooms && p.bedrooms + ' bed', p.bathrooms && p.bathrooms + ' bath', p.stories && p.stories + ' stories'].filter(Boolean).join(' · '))}</div>
+        <span class="apai-intake-badge">${esc(job.status || 'New Lead')}</span>
+        <h3>${esc(job.customer_name || 'Customer')}</h3>
+        <div class="apai-intake-meta">${esc(job.phone || '')}${job.email ? ` · ${esc(job.email)}` : ''}</div>
+        <div><b>${esc(job.service || 'Inspection Request')}</b></div>
+        <div class="apai-intake-meta">${esc(job.property_address || 'Address pending')}</div>
+        <div class="apai-intake-meta">${esc(details)}</div>
         <div class="apai-intake-actions">
-          <button type="button" class="btn primary" data-review-intake="${html(j.id)}">Review / Create Job</button>
+          <button type="button" class="btn primary" data-review-intake="${esc(job.id)}">Review / Create Job</button>
         </div>
       </article>`;
     }).join('');
@@ -137,19 +140,23 @@
 
   async function loadPipeline(force = false) {
     if (loading) return;
-    const wrap = ensurePipelinePanel();
+    const wrap = ensurePanel();
     if (!wrap) return;
-    const status = wrap.querySelector('#apaiPipelineStatus');
+    const status = byId('apaiPipelineStatus');
     if (!getToken()) {
+      status.classList.add('apai-pipeline-error');
       status.textContent = 'Sign in to load Front Office requests.';
       return;
     }
-    if (!force && intakeJobs.length) { renderPipeline(`${intakeJobs.length} request(s) loaded.`); return; }
+    if (!force && intakeJobs.length) {
+      renderPipeline(`${intakeJobs.length} request(s) loaded.`);
+      return;
+    }
     loading = true;
     status.classList.remove('apai-pipeline-error');
     status.textContent = 'Loading Front Office requests...';
     try {
-      intakeJobs = await api(`/rest/v1/${PIPELINE_TABLE}?select=*&order=created_at.desc`);
+      intakeJobs = await api(`/rest/v1/${TABLE}?select=*&order=created_at.desc`);
       renderPipeline(`${intakeJobs.length} request(s) loaded.`);
     } catch (error) {
       status.classList.add('apai-pipeline-error');
@@ -160,7 +167,7 @@
   }
 
   function ensureReviewModal() {
-    let modal = document.getElementById('apaiPipelineReviewModal');
+    let modal = byId('apaiPipelineReviewModal');
     if (modal) return modal;
     modal = document.createElement('div');
     modal.id = 'apaiPipelineReviewModal';
@@ -195,17 +202,17 @@
       </form>
     </div>`;
     document.body.appendChild(modal);
-    modal.querySelector('#apaiPipelineClose').addEventListener('click', closeReview);
-    modal.querySelector('#apaiPipelineCancel').addEventListener('click', closeReview);
-    modal.querySelector('#apaiPipelineReviewForm').addEventListener('submit', createVerifiedJob);
+    byId('apaiPipelineClose').addEventListener('click', closeReview);
+    byId('apaiPipelineCancel').addEventListener('click', closeReview);
+    byId('apaiPipelineReviewForm').addEventListener('submit', createVerifiedJob);
     return modal;
   }
 
   function openReview(id) {
-    selectedIntake = intakeJobs.find(j => String(j.id) === String(id));
+    selectedIntake = intakeJobs.find(job => String(job.id) === String(id));
     if (!selectedIntake) return;
     const modal = ensureReviewModal();
-    const form = modal.querySelector('form');
+    const form = byId('apaiPipelineReviewForm');
     const p = selectedIntake.property_data || {};
     const values = {
       name: selectedIntake.customer_name, phone: selectedIntake.phone, email: selectedIntake.email,
@@ -218,18 +225,21 @@
       occupancy: p.occupancy, utilities: p.utilities,
       concerns: selectedIntake.customer_concerns, notes: selectedIntake.office_notes
     };
-    Object.entries(values).forEach(([name, value]) => { if (form.elements[name]) form.elements[name].value = value ?? ''; });
-    modal.querySelector('#apaiPipelineReviewStatus').textContent = `Office Job ID: ${selectedIntake.office_job_id}`;
+    Object.entries(values).forEach(([name, value]) => {
+      if (form.elements[name]) form.elements[name].value = value ?? '';
+    });
+    byId('apaiPipelineReviewStatus').textContent = `Office Job ID: ${selectedIntake.office_job_id}`;
     modal.classList.add('open');
   }
 
   function closeReview() {
-    document.getElementById('apaiPipelineReviewModal')?.classList.remove('open');
+    byId('apaiPipelineReviewModal')?.classList.remove('open');
     selectedIntake = null;
   }
 
   function saveHandoff(job) {
-    const list = JSON.parse(localStorage.getItem(HANDOFF_KEY) || '[]');
+    let list = [];
+    try { list = JSON.parse(localStorage.getItem(HANDOFF_KEY) || '[]'); } catch { list = []; }
     const handoff = {
       officeJobId: job.office_job_id,
       createdAt: new Date().toISOString(),
@@ -241,7 +251,7 @@
         customerConcerns: job.customer_concerns
       }
     };
-    const next = list.filter(x => x.officeJobId !== handoff.officeJobId);
+    const next = list.filter(item => item.officeJobId !== handoff.officeJobId);
     next.push(handoff);
     localStorage.setItem(HANDOFF_KEY, JSON.stringify(next));
   }
@@ -251,7 +261,7 @@
     if (!selectedIntake) return;
     const form = event.currentTarget;
     const f = Object.fromEntries(new FormData(form));
-    const statusEl = document.getElementById('apaiPipelineReviewStatus');
+    const statusEl = byId('apaiPipelineReviewStatus');
     const submit = form.querySelector('button[type="submit"]');
     submit.disabled = true;
     statusEl.textContent = 'Creating verified job and inspection handoff...';
@@ -262,7 +272,7 @@
       occupancy: f.occupancy || '', utilities: f.utilities || '', assigned_inspector: f.inspector || '',
       source: 'Office Verified', verified_at: new Date().toISOString()
     };
-    const cloudPatch = {
+    const patch = {
       customer_name: f.name, phone: f.phone, email: f.email, property_address: f.address,
       service: f.type, scheduled_date: f.date || null, scheduled_time: f.time || null,
       price: f.price ? Number(f.price) : null, status: 'Inspection Created',
@@ -270,27 +280,29 @@
       property_data: propertyData, updated_at: new Date().toISOString()
     };
     try {
-      const updated = await api(`/rest/v1/${PIPELINE_TABLE}?id=eq.${encodeURIComponent(selectedIntake.id)}`, {
-        method: 'PATCH', body: JSON.stringify(cloudPatch)
+      const updated = await api(`/rest/v1/${TABLE}?id=eq.${encodeURIComponent(selectedIntake.id)}`, {
+        method: 'PATCH', body: JSON.stringify(patch)
       });
-      const finalJob = { ...selectedIntake, ...cloudPatch, ...(Array.isArray(updated) && updated[0] ? updated[0] : {}) };
+      const finalJob = { ...selectedIntake, ...patch, ...(Array.isArray(updated) && updated[0] ? updated[0] : {}) };
       saveHandoff(finalJob);
-
-      // Add to the existing Back Office local job system once, without overriding its handlers.
-      const backOfficeData = getGlobal('data');
-      if (backOfficeData?.jobs && !backOfficeData.jobs.some(j => j.officeJobId === finalJob.office_job_id)) {
+      const backOfficeData = window.data;
+      if (backOfficeData?.jobs && !backOfficeData.jobs.some(job => job.officeJobId === finalJob.office_job_id)) {
         backOfficeData.jobs.push({
-          id: (getGlobal('uid')?.() || Date.now().toString(36)), officeJobId: finalJob.office_job_id,
+          id: typeof window.uid === 'function' ? window.uid() : Date.now().toString(36),
+          officeJobId: finalJob.office_job_id,
           name: f.name, phone: f.phone, email: f.email, type: f.type, address: f.address,
           date: f.date || '', time: f.time || '', price: f.price || '', status: 'Scheduled',
           notes: [f.concerns && `Customer concerns: ${f.concerns}`, f.notes].filter(Boolean).join('\n'),
           propertyData, created: new Date().toISOString(), source: 'Front Office Pipeline'
         });
-        if (typeof getGlobal('save') === 'function') getGlobal('save')();
+        if (typeof window.save === 'function') window.save();
       }
-      intakeJobs = intakeJobs.map(j => j.id === selectedIntake.id ? finalJob : j);
+      intakeJobs = intakeJobs.map(job => job.id === selectedIntake.id ? finalJob : job);
       statusEl.textContent = 'Job created and inspection handoff is ready.';
-      setTimeout(() => { closeReview(); renderPipeline(`${intakeJobs.length} request(s) loaded.`); }, 700);
+      setTimeout(() => {
+        closeReview();
+        renderPipeline(`${intakeJobs.length} request(s) loaded.`);
+      }, 700);
     } catch (error) {
       statusEl.textContent = `Could not create job: ${error.message}`;
     } finally {
@@ -300,19 +312,20 @@
 
   function init() {
     ensureStyles();
-    ensurePipelinePanel();
+    ensurePanel();
     ensureReviewModal();
-
     document.addEventListener('click', event => {
       const review = event.target.closest('[data-review-intake]');
-      if (review) { event.preventDefault(); openReview(review.dataset.reviewIntake); return; }
+      if (review) {
+        event.preventDefault();
+        openReview(review.dataset.reviewIntake);
+        return;
+      }
       const nav = event.target.closest('.navbtn[data-page="leads"]');
       if (nav) setTimeout(() => loadPipeline(false), 0);
     });
-
-    // Load only after a real authenticated session is present. No polling, observer, or render loop.
     if (getToken()) setTimeout(() => loadPipeline(false), 250);
-    window.APAIPipeline = { refresh: () => loadPipeline(true) };
+    window.APAIPipeline = { refresh: () => loadPipeline(true), config: { url: SUPABASE_URL, table: TABLE } };
   }
 
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init, { once: true });
