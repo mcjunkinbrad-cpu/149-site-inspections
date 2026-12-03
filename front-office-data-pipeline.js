@@ -1,5 +1,6 @@
-/* APAI Front Office direct intake pipeline v2.4 - verified cloud connection
-   Replaces legacy mailto submission with local/cloud intake and adds property fields.
+/* APAI Front Office direct intake pipeline v2.5 - simplified customer request
+   Sends customer/contact/address/scheduling/concerns to Supabase.
+   Detailed property configuration and inspection type are completed by the office manager.
 */
 (() => {
   'use strict';
@@ -84,47 +85,30 @@
     const style = document.createElement('style');
     style.id = 'apai-pipeline-style';
     style.textContent = `
-      .apai-property-card{margin:18px 0;padding:18px;border:1px solid rgba(47,186,255,.55);border-radius:18px;background:linear-gradient(145deg,rgba(8,28,47,.96),rgba(4,17,31,.96));box-shadow:0 12px 30px rgba(0,0,0,.3),inset 0 1px 0 rgba(255,255,255,.05)}
-      .apai-property-card h3{margin:0 0 6px;color:#f4f8fc;letter-spacing:.04em}.apai-property-card p{margin:0 0 14px;color:#a9bdd1;font-size:.92rem}
-      .apai-property-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}.apai-pipeline-field{display:flex;flex-direction:column;gap:6px;color:#dfeaf4;font-weight:700;font-size:.86rem}
-      .apai-pipeline-field input,.apai-pipeline-field select{width:100%;min-height:48px;padding:11px 13px;color:#f7fbff;background:#061726;border:1px solid #287fb0;border-radius:12px;outline:none;color-scheme:dark}
-      .apai-pipeline-field input:focus,.apai-pipeline-field select:focus{border-color:#59c9ff;box-shadow:0 0 0 3px rgba(40,181,255,.18),0 0 18px rgba(40,181,255,.3)}
-      input[type="date"]{color-scheme:dark}input[type="date"]::-webkit-calendar-picker-indicator{filter:invert(87%) sepia(54%) saturate(1127%) hue-rotate(169deg) brightness(105%);opacity:1;cursor:pointer;width:22px;height:22px}
-      #${STATUS_ID}{display:none;margin:14px 0;padding:14px 16px;border-radius:14px;font-weight:800;line-height:1.45}#${STATUS_ID}.show{display:block}#${STATUS_ID}.ok{color:#dfffea;border:1px solid #37d685;background:rgba(13,100,63,.28)}#${STATUS_ID}.err{color:#ffe7e7;border:1px solid #ff6b6b;background:rgba(120,25,25,.32)}#${STATUS_ID}.busy{color:#eaf8ff;border:1px solid #42bdf5;background:rgba(21,101,145,.28)}
-      @media(max-width:760px){.apai-property-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}@media(max-width:460px){.apai-property-grid{grid-template-columns:1fr}}
+      input[type="date"]{color-scheme:dark}
+      input[type="date"]::-webkit-calendar-picker-indicator{filter:invert(87%) sepia(54%) saturate(1127%) hue-rotate(169deg) brightness(105%);opacity:1;cursor:pointer;width:22px;height:22px}
+      #${STATUS_ID}{display:none;margin:14px 0;padding:14px 16px;border-radius:14px;font-weight:800;line-height:1.45}
+      #${STATUS_ID}.show{display:block}
+      #${STATUS_ID}.ok{color:#dfffea;border:1px solid #37d685;background:rgba(13,100,63,.28)}
+      #${STATUS_ID}.err{color:#ffe7e7;border:1px solid #ff6b6b;background:rgba(120,25,25,.32)}
+      #${STATUS_ID}.busy{color:#eaf8ff;border:1px solid #42bdf5;background:rgba(21,101,145,.28)}
     `;
     document.head.appendChild(style);
   }
 
-  function injectPropertyFields(root) {
-    let card = root.querySelector('#apai-property-details');
-    const fields = findExistingFields(root);
-    if (!card) {
-      card = document.createElement('div');
-      card.id = 'apai-property-details';
-      card.className = 'apai-property-card';
-      card.innerHTML = `<h3>Property Details</h3><p>Share what you know. The office can verify or complete missing information.</p>`;
-      const grid = document.createElement('div');
-      grid.className = 'apai-property-grid';
-      [
-        makeInput('Bedrooms', 'bedrooms', 'number', { min: 0, max: 20 }),
-        makeInput('Bathrooms', 'bathrooms', 'number', { min: 0, max: 20, step: .5 }),
-        makeInput('Stories', 'stories', 'number', { min: 1, max: 6 }),
-        makeInput('Approx. Square Footage', 'square_footage', 'number', { min: 0, max: 100000 }),
-        makeInput('Year Built', 'year_built', 'number', { min: 1700, max: 2100 }),
-        makeInput('Garage / Carport', 'garage', 'text', { choices: ['None','Carport','1-car garage','2-car garage','3+ car garage','Detached garage','Unknown'] }),
-        makeInput('Attic', 'attic', 'text', { choices: ['Present','Not present','Unknown'] }),
-        makeInput('Crawlspace', 'crawlspace', 'text', { choices: ['Present','Not present','Unknown'] }),
-        makeInput('Basement', 'basement', 'text', { choices: ['Present','Not present','Unknown'] }),
-        makeInput('Occupancy', 'occupancy', 'text', { choices: ['Occupied','Vacant','New construction','Unknown'] }),
-        makeInput('Utilities', 'utilities', 'text', { choices: ['All on','Partially on','Off','Unknown'] })
-      ].forEach((el) => grid.appendChild(el));
-      card.appendChild(grid);
-    }
+  function simplifyRequestForm(root) {
+    // Remove property-detail blocks created by earlier pipeline versions.
+    root.querySelectorAll('#apai-property-details').forEach(el => el.remove());
 
-    const detailsHolder = fields.details?.closest('label,.form-field,.field,.form-group') || fields.details?.parentElement || fields.details;
-    if (detailsHolder?.parentNode) detailsHolder.parentNode.insertBefore(card, detailsHolder);
-    else if (!card.isConnected) root.appendChild(card);
+    // Remove the customer-facing Inspection Type control. The office manager selects
+    // the correct service during Back Office review.
+    const fields = findExistingFields(root);
+    const service = fields.service;
+    if (service) {
+      const holder = service.closest('label,.form-field,.field,.form-group,.input-group');
+      if (holder && holder !== root && !holder.contains(root)) holder.remove();
+      else service.remove();
+    }
 
     let statusBox = document.getElementById(STATUS_ID);
     if (!statusBox) {
@@ -133,12 +117,15 @@
       statusBox.setAttribute('role', 'status');
       statusBox.setAttribute('aria-live', 'polite');
     }
-    const submit = [...root.querySelectorAll('button,input[type="submit"]')].find((b) => /submit inspection request/i.test(b.value || b.textContent || ''));
+
+    const submit = [...root.querySelectorAll('button,input[type="submit"]')].find((b) =>
+      /submit inspection request/i.test(b.value || b.textContent || '')
+    );
     let actions = root.querySelector('#apai-request-actions');
     if (!actions) {
       actions = document.createElement('div');
       actions.id = 'apai-request-actions';
-      actions.style.cssText = 'margin-top:18px;display:flex;flex-direction:column;align-items:flex-start;gap:12px';
+      actions.style.cssText = 'grid-column:1/-1;width:100%;margin-top:18px;display:flex;flex-direction:column;align-items:flex-start;gap:12px';
       root.appendChild(actions);
     }
     actions.appendChild(statusBox);
@@ -160,7 +147,6 @@
   }
   function collect(root) {
     const propertyData = {};
-    root.querySelectorAll('#apai-property-details input,#apai-property-details select').forEach(el => { propertyData[el.name] = normalize(el.value); });
     const f = findExistingFields(root);
     return {
       office_job_id: uid(),
@@ -168,7 +154,7 @@
       phone: valueOf(f.phone),
       email: valueOf(f.email),
       property_address: valueOf(f.address),
-      service: valueOf(f.service),
+      service: null,
       scheduled_date: cleanDate(valueOf(f.date)),
       scheduled_time: valueOf(f.time) || null,
       status: 'New Lead',
@@ -187,7 +173,6 @@
     if (!data.phone) missing.push('Phone');
     if (!data.email) missing.push('Email');
     if (!data.property_address) missing.push('Property Address');
-    if (!data.service) missing.push('Inspection Type');
     return missing;
   }
 
@@ -260,7 +245,7 @@
     injectStyles();
     const root = findRequestForm();
     if (!root) return;
-    injectPropertyFields(root);
+    simplifyRequestForm(root);
     disableLegacyMailto(root);
 
     // Capture phase intentionally prevents the legacy mailto submit handler.
@@ -271,9 +256,9 @@
       handleSubmit(e, root);
     }, true);
 
-    // Give existing controls stable pipeline names without changing the visual form.
+    // Give retained controls stable pipeline names without changing the visual form.
     const f = findExistingFields(root);
-    const stableNames = { name:'customer_name', phone:'phone', email:'email', address:'property_address', service:'service', date:'scheduled_date', time:'scheduled_time', details:'customer_concerns' };
+    const stableNames = { name:'customer_name', phone:'phone', email:'email', address:'property_address', date:'scheduled_date', time:'scheduled_time', details:'customer_concerns' };
     Object.entries(stableNames).forEach(([key, fieldName]) => { if (f[key] && !f[key].name) f[key].name = fieldName; });
   }
 
