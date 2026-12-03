@@ -1,282 +1,156 @@
-/* APAI Inspect v18.1 - APAI Intelligence live-backend bridge */
+/* APAI Field Assistant - Local Intelligence v19.1 + Inspector Learning
+   No paid/cloud AI required. Uses only data and functions already available in the field app.
+*/
 (() => {
   'use strict';
+  const KEY='apai_local_watson_v19';
+  const MEMORY_KEY='apai_watson_learning_v19_1';
+  const LEARNED_KEY='apai_watson_learned_records_v19_1';
+  const prefs=Object.assign({callSign:'Watson',cloud:false,voice:true,style:'concise'},safeJSON(localStorage.getItem(KEY))||{});
+  function safeJSON(v){try{return JSON.parse(v)}catch{return null}}
+  function savePrefs(){localStorage.setItem(KEY,JSON.stringify(prefs));}
+  function esc(s){return String(s??'').replace(/[&<>"']/g,m=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]));}
+  function db(){return safeJSON(localStorage.getItem('apaInspectV6'))||{jobs:[],settings:{}};}
+  function activeJob(){const d=db(),id=localStorage.getItem('apaActiveV6');return d.jobs.find(j=>j.id===id)||d.jobs[0]||null;}
+  function currentRoom(j){if(!j)return null; const id=(typeof window.activeRoom==='string'?window.activeRoom:''); return j.rooms?.find(r=>r.id===id)||j.rooms?.[0]||null;}
 
-  const DEFAULT_SERVICE = 'https://apai-ffsx.onrender.com';
-  const SERVICE_KEY = 'apai_ai_service_url';
-  const CALLSIGN_KEY = 'apai_agent_callsign';
-  const WAKE_KEY = 'apai_agent_wake_enabled';
-  const VOICE_KEY = 'apai_agent_voice_enabled';
-  const originalFetch = window.fetch.bind(window);
-
-  const state = {
-    serviceUrl: normalize(localStorage.getItem(SERVICE_KEY) || DEFAULT_SERVICE),
-    connected: false,
-    connecting: false,
-    lastError: '',
-    launcher: null,
-    panel: null,
-    recognition: null,
-    callSign: localStorage.getItem(CALLSIGN_KEY) || 'Watson'
-  };
-
-  function normalize(value) {
-    return String(value || '').trim().replace(/\/+$/, '');
-  }
-
-  function apiUrl(path) {
-    return `${state.serviceUrl}${path.startsWith('/') ? path : '/' + path}`;
-  }
-
-  // Route every existing relative /api/* request in APAI Inspect to the secure Render service.
-  window.fetch = function(input, init) {
-    try {
-      if (typeof input === 'string' && input.startsWith('/api/')) {
-        return originalFetch(apiUrl(input), init);
+  function blankMemory(){return {version:1,enabled:true,updatedAt:null,stats:{approvedFindings:0,photosLinked:0,notesLearned:0,customIssues:0},phrases:{},titles:{},recommendations:{},classifications:{},contexts:{},records:[]};}
+  function memory(){return Object.assign(blankMemory(),safeJSON(localStorage.getItem(MEMORY_KEY))||{});}
+  function saveMemory(m){m.updatedAt=new Date().toISOString();m.records=(m.records||[]).slice(-600);localStorage.setItem(MEMORY_KEY,JSON.stringify(m));}
+  function bump(obj,key){key=String(key||'').trim();if(!key)return;obj[key]=(obj[key]||0)+1;}
+  function normalizeText(v){return String(v||'').replace(/\s+/g,' ').trim();}
+  function finalNarrative(f){return normalizeText(f.finalDescription||f.approvedDescription||f.narrative||f.description||f.observation||'');}
+  function approvedFinding(f){return Boolean(f.approved||f.inspectorApproved||f.status==='Approved'||f.finalDescription||f.approvedDescription||f.narrative||f.description);}
+  function learnFromDatabase(){
+    const d=db(),m=memory(); if(!m.enabled)return m;
+    const learned=safeJSON(localStorage.getItem(LEARNED_KEY))||{};
+    for(const j of (d.jobs||[])){
+      const mediaById=Object.fromEntries((j.media||[]).map(x=>[x.id,x]));
+      for(const f of (j.findings||[])){
+        if(!approvedFinding(f))continue;
+        const signature=[j.id,f.id||'',f.updatedAt||f.createdAt||'',finalNarrative(f),f.title||'',f.classification||f.severity||''].join('|');
+        if(learned[signature])continue;
+        const narrative=finalNarrative(f),title=normalizeText(f.title),rec=normalizeText(f.recommendation),cls=normalizeText(f.classification||f.severity),room=normalizeText(f.room||f.area),component=normalizeText(f.component||f.itemKey);
+        bump(m.phrases,narrative);bump(m.titles,title);bump(m.recommendations,rec);bump(m.classifications,cls);bump(m.contexts,[room,component,title].filter(Boolean).join(' · '));
+        const photoIds=[...(f.mediaIds||[]),...(f.photoIds||[])].filter(Boolean);
+        const photos=photoIds.map(id=>mediaById[id]).filter(Boolean);
+        m.records.push({id:signature,jobId:j.id,room,component,title,narrative,recommendation:rec,classification:cls,photoCount:photos.length,custom:Boolean(f.custom),learnedAt:new Date().toISOString()});
+        m.stats.approvedFindings++;m.stats.photosLinked+=photos.length;if(f.custom)m.stats.customIssues++;
+        learned[signature]=Date.now();
       }
-      if (input instanceof Request) {
-        const u = new URL(input.url, location.href);
-        if (u.origin === location.origin && u.pathname.startsWith('/api/')) {
-          return originalFetch(new Request(apiUrl(u.pathname + u.search), input), init);
-        }
+      for(const r of (j.rooms||[])){
+        const note=normalizeText(r.notes||r.note);
+        if(!note)continue;
+        const sig=[j.id,r.id||r.name,'note',note].join('|');
+        if(learned[sig])continue;
+        bump(m.phrases,note);m.records.push({id:sig,jobId:j.id,room:r.name||'',component:'Area Notes',title:'Inspector Note',narrative:note,recommendation:'',classification:'',photoCount:0,custom:false,learnedAt:new Date().toISOString()});m.stats.notesLearned++;learned[sig]=Date.now();
       }
-    } catch (_) {}
-    return originalFetch(input, init);
-  };
-
-  function esc(v) {
-    return String(v ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-  }
-
-  function getCallSign() {
-    const fromDb = window.db?.settings?.agentCallSign;
-    state.callSign = String(fromDb || localStorage.getItem(CALLSIGN_KEY) || state.callSign || 'Watson').trim() || 'Watson';
-    return state.callSign;
-  }
-
-  function currentContext() {
-    let job = null, room = null;
-    try { job = typeof window.cur === 'function' ? window.cur() : null; } catch (_) {}
-    try { room = job?.rooms?.find(r => r.id === window.activeRoom) || null; } catch (_) {}
-    const readinessItems = (() => {
-      try { return job && typeof window.readiness === 'function' ? window.readiness(job) : []; } catch (_) { return []; }
-    })();
-    return {
-      app: 'APAI Inspect',
-      page: document.querySelector('.panel.on')?.id || 'unknown',
-      project: job ? {
-        id: job.id, address: job.address, client: job.client, type: job.type, date: job.date,
-        status: job.status, areaCount: job.rooms?.length || 0, findingCount: job.findings?.length || 0,
-        mediaCount: job.media?.length || 0,
-        findings: (job.findings || []).slice(-30).map(f => ({room:f.room, component:f.component, level:f.level, title:f.title, location:f.location, narrative:f.narrative, recommendation:f.recommendation})),
-        readiness: readinessItems.slice(0, 80)
-      } : null,
-      currentArea: room ? {id:room.id, name:room.name, type:room.type, notes:room.notes, items:room.items} : null
-    };
-  }
-
-  async function healthCheck({silent=false} = {}) {
-    if (state.connecting) return state.connected;
-    state.connecting = true;
-    setStatus('Connecting…', 'connecting');
-    try {
-      const res = await originalFetch(apiUrl('/health'), {method:'GET', cache:'no-store'});
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      state.connected = true;
-      state.lastError = '';
-      setStatus('Full Intelligence connected', 'connected');
-      refreshLauncher();
-      return true;
-    } catch (err) {
-      state.connected = false;
-      state.lastError = err?.message || 'Connection failed';
-      setStatus('Local mode ready', 'offline');
-      refreshLauncher();
-      if (!silent) addMessage(`${getCallSign()} could not reach APAI Intelligence. Inspection work remains available locally.`, 'agent');
-      return false;
-    } finally {
-      state.connecting = false;
     }
+    localStorage.setItem(LEARNED_KEY,JSON.stringify(learned));saveMemory(m);return m;
   }
-
-  function localAnswer(text) {
-    const q = String(text || '').toLowerCase();
-    const ctx = currentContext();
-    const job = ctx.project;
-    if (/what.*missing|incomplete|left to do|not complete/.test(q)) {
-      if (!job) return 'Open an inspection first and I can review what is incomplete.';
-      const items = job.readiness || [];
-      return items.length ? `I found ${items.length} item${items.length === 1 ? '' : 's'} needing attention. ${items.slice(0,6).join(' • ')}${items.length > 6 ? ' • Open Nothing Gets Missed for the rest.' : ''}` : 'I do not see any current readiness issues in this inspection.';
-    }
-    if (/summar/.test(q) && job) return `${job.address || 'Current inspection'} has ${job.areaCount} area${job.areaCount===1?'':'s'}, ${job.findingCount} finding${job.findingCount===1?'':'s'}, and ${job.mediaCount} media item${job.mediaCount===1?'':'s'}.`;
-    if (/why.*complete|can.?t.*complete/.test(q) && ctx.currentArea) {
-      const list = (job?.readiness || []).filter(x => String(x).startsWith(ctx.currentArea.name + ':'));
-      return list.length ? list.slice(0,8).join(' • ') : 'I do not see a recorded readiness reason for this area. Review its checklist statuses and linked required issues.';
-    }
-    if (/open.*setting|go.*setting/.test(q)) { try { window.go?.('settings'); } catch (_) {} return 'Opening Settings.'; }
-    if (/open.*report|report preview/.test(q)) { try { window.previewReport?.(); } catch (_) {} return 'Opening the report preview.'; }
-    if (/add.*bedroom/.test(q)) return 'I can help add a bedroom once Full Intelligence is connected. You can also use + I Just Walked Into… and choose Bedroom.';
-    return 'I am in Local Mode. I can review completion/readiness, summarize the current inspection, and help with basic app navigation. Reconnect Full Intelligence for deeper questions, photo analysis, and assisted field actions.';
-  }
-
-  async function askAgent(text) {
-    const message = String(text || '').trim();
-    if (!message) return;
-    addMessage(message, 'user');
-    const input = document.getElementById('apai-agent-input'); if (input) input.value = '';
-    if (!state.connected) await healthCheck({silent:true});
-    if (!state.connected) { addMessage(localAnswer(message), 'agent'); return; }
-    setStatus(`${getCallSign()} is thinking…`, 'connecting');
-    try {
-      const res = await originalFetch(apiUrl('/api/agent'), {
-        method:'POST',
-        headers:{'Content-Type':'application/json'},
-        body:JSON.stringify({message, callSign:getCallSign(), context:currentContext()})
-      });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
-      const answer = data.answer || data.message || data.text || data.output_text || data.response || 'I received the request, but the service returned no readable answer.';
-      addMessage(answer, 'agent');
-      setStatus('Full Intelligence connected', 'connected');
-    } catch (err) {
-      state.connected = false;
-      setStatus('Local mode ready', 'offline');
-      addMessage(`The live intelligence service did not answer. ${localAnswer(message)}`, 'agent');
-    }
-  }
-
-  function setStatus(text, mode) {
-    document.querySelectorAll('[data-apai-agent-status]').forEach(el => {
-      el.textContent = text;
-      el.dataset.mode = mode || '';
+  function topEntries(obj,limit=5){return Object.entries(obj||{}).sort((a,b)=>b[1]-a[1]).slice(0,limit);}
+  function memorySummary(){const m=learnFromDatabase();const top=topEntries(m.titles,4).map(([x,n])=>`${x} (${n})`).join(' · ');return `Local learning is ${m.enabled?'on':'off'}. I have learned from ${m.stats.approvedFindings||0} approved findings, ${m.stats.photosLinked||0} linked photos, ${m.stats.notesLearned||0} area notes, and ${m.stats.customIssues||0} custom issues.${top?` Most-used issues: ${top}.`:''}`;}
+  function relevantSuggestions(j,r,limit=5){const m=learnFromDatabase(),room=normalizeText(r?.name).toLowerCase(),rows=(m.records||[]).map(x=>{let score=0;if(room&&String(x.room).toLowerCase()===room)score+=5;if(room&&String(x.room).toLowerCase().includes(room.split(' ')[0]))score+=2;score+=(m.titles[x.title]||0)*0.25;return {x,score};}).filter(v=>v.x.title||v.x.narrative).sort((a,b)=>b.score-a.score);const seen=new Set(),out=[];for(const {x} of rows){const k=(x.title+'|'+x.narrative).toLowerCase();if(seen.has(k))continue;seen.add(k);out.push(x);if(out.length>=limit)break;}return out;}
+  function suggestFromMemory(){const j=activeJob(),r=currentRoom(j),hits=relevantSuggestions(j,r);if(!hits.length)return 'I do not have enough inspector-approved history yet. Keep approving final findings and linked photos, and I will build local suggestions.';return `Based on your approved inspection history${r?` for ${r.name}`:''}: `+hits.map(x=>`${x.title||'Finding'}${x.narrative?`: ${x.narrative}`:''}`).join(' • ');}
+  function exportMemory(){const m=memory(),blob=new Blob([JSON.stringify(m,null,2)],{type:'application/json'}),a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=`apai-watson-memory-${new Date().toISOString().slice(0,10)}.json`;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000);return 'Watson Memory exported.';}
+  function setLearning(on){const m=memory();m.enabled=Boolean(on);saveMemory(m);return `Local learning is now ${m.enabled?'on':'off'}.`;}
+  function resetMemory(){localStorage.removeItem(MEMORY_KEY);localStorage.removeItem(LEARNED_KEY);return 'Watson Memory was reset. Existing inspection records were not changed.';}
+  function problems(j){
+    if(!j)return ['No inspection is currently selected.'];
+    const out=[];
+    (j.rooms||[]).forEach(r=>{
+      const entries=Object.entries(r.items||{});
+      const ni=entries.filter(([,v])=>v==='Not Inspected').length;
+      if(ni)out.push(`${r.name}: ${ni} checklist item${ni===1?'':'s'} not inspected`);
+      entries.forEach(([k,v])=>{if(['Repair','Monitor','Safety'].includes(v)&&!(j.findings||[]).some(f=>f.roomId===r.id&&f.itemKey===k))out.push(`${r.name}: ${k.replace('|',' · ')} is ${v} but has no linked issue`);});
+      if(!r.complete)out.push(`${r.name}: area not complete`);
     });
-    const settingsStatus = document.getElementById('apai-ai-connection-status');
-    if (settingsStatus) settingsStatus.textContent = text;
+    (j.findings||[]).forEach(f=>{
+      if(!String(f.location||'').trim())out.push(`${f.room}: ${f.title||'Issue'} needs an exact location`);
+      if((f.photoRequired||f.custom)&&!(f.mediaIds||[]).length)out.push(`${f.room}: ${f.title||'Issue'} needs a required photo`);
+    });
+    return [...new Set(out)];
   }
-
-  function addMessage(text, who='agent') {
-    const log = document.getElementById('apai-agent-log');
-    if (!log) return;
-    const row = document.createElement('div');
-    row.className = `apai-agent-msg ${who}`;
-    row.innerHTML = who === 'agent' ? `<b>${esc(getCallSign())}</b><div>${esc(text)}</div>` : `<b>You</b><div>${esc(text)}</div>`;
-    log.appendChild(row);
-    log.scrollTop = log.scrollHeight;
+  function summary(){
+    const j=activeJob(); if(!j)return 'No inspection is selected. Open or create an inspection first.';
+    const p=problems(j), rooms=j.rooms?.length||0, findings=j.findings?.length||0, photos=(j.media||[]).filter(m=>m.kind==='photo').length;
+    return `${j.address||'Current inspection'} has ${rooms} area${rooms===1?'':'s'}, ${findings} finding${findings===1?'':'s'}, and ${photos} photo${photos===1?'':'s'}. ${p.length?`${p.length} item${p.length===1?'':'s'} still need attention.`:'Nothing currently appears outstanding in the local readiness check.'}`;
   }
-
-  function ensureStyles() {
-    if (document.getElementById('apai-agent-live-style')) return;
-    const style = document.createElement('style');
-    style.id = 'apai-agent-live-style';
-    style.textContent = `
-      #apaiAgentLauncher{position:fixed;right:max(14px,env(safe-area-inset-right));bottom:calc(18px + env(safe-area-inset-bottom));z-index:2147483000;border:1px solid #6ad4ff;color:#fff;background:linear-gradient(145deg,#1aa8f2,#0b4778);border-radius:999px;padding:12px 17px;min-height:50px;font-weight:900;box-shadow:inset 1px 1px 0 #ffffff55,0 0 24px #21a5ff77,0 10px 26px #000a;cursor:pointer;touch-action:manipulation}
-      #apaiAgentLauncher.connected{border-color:#6ff2bd;box-shadow:inset 1px 1px 0 #ffffff55,0 0 22px #34d39966,0 10px 26px #000a}
-      #apaiAgentPanel{position:fixed;right:max(12px,env(safe-area-inset-right));bottom:calc(78px + env(safe-area-inset-bottom));width:min(420px,calc(100vw - 24px));max-height:min(72vh,640px);z-index:2147483001;display:none;flex-direction:column;overflow:hidden;border:1px solid #54c8ff55;border-radius:22px;background:linear-gradient(180deg,#101b29,#070c13);color:#eef7ff;box-shadow:0 24px 70px #000d,0 0 30px #149cff22}
-      #apaiAgentPanel.open{display:flex}.apai-agent-head{display:flex;gap:9px;align-items:center;padding:13px 14px;border-bottom:1px solid #ffffff12}.apai-agent-head .grow{flex:1}.apai-agent-status{font-size:11px;color:#8fc8e8}.apai-agent-status[data-mode="connected"]{color:#78efbc}.apai-agent-log{padding:12px;overflow:auto;min-height:150px;max-height:360px}.apai-agent-msg{margin:8px 0;padding:9px 11px;border-radius:14px;background:#142436}.apai-agent-msg.user{margin-left:36px;background:#123c5a}.apai-agent-msg.agent{margin-right:24px}.apai-agent-msg b{font-size:11px;color:#64ceff}.apai-agent-msg div{margin-top:3px;line-height:1.35}.apai-agent-compose{padding:10px;border-top:1px solid #ffffff12;display:grid;grid-template-columns:auto 1fr auto;gap:7px}.apai-agent-compose input{min-width:0;background:#09121d;color:#fff;border:1px solid #35516c;border-radius:13px;padding:10px}.apai-agent-mini{border:1px solid #31526f;border-radius:12px;background:#132438;color:#dff5ff;padding:8px 10px;font-weight:800}.apai-agent-setup{padding:8px 12px 12px;display:flex;gap:7px}.apai-agent-setup button{flex:1}.apai-live-settings{margin-top:12px;border:1px solid #3a566f;border-radius:16px;padding:12px;background:#0d1723}.apai-live-settings input{width:100%;padding:10px;border-radius:12px;border:1px solid #35516c;background:#09121d;color:#fff;margin:5px 0 9px}
-      @media(max-width:600px){#apaiAgentPanel{left:8px;right:8px;width:auto;bottom:calc(76px + env(safe-area-inset-bottom));max-height:70vh}#apaiAgentLauncher{right:12px;bottom:calc(14px + env(safe-area-inset-bottom))}}
-    `;
-    document.head.appendChild(style);
+  function navigate(target){
+    const map={home:'home',projects:'projects',project:'projects',inspect:'inspect',inspection:'inspect',settings:'settings'};
+    const id=map[target]; if(id&&typeof window.go==='function'){window.go(id);return true;}
+    if(target==='report'&&typeof window.previewReport==='function'){window.previewReport();return true;}
+    return false;
   }
+  function addArea(type,label){
+    const j=activeJob(); if(!j)return 'Open an inspection first.';
+    if(typeof window.quickAddWalkArea==='function'){window.quickAddWalkArea(type,label);return `${label} added and opened.`;}
+    if(typeof window.addNextArea==='function'){window.addNextArea();return 'Area picker opened.';}
+    return 'The area tool is not available on this screen.';
+  }
+  function localAnswer(raw){
+    const q=String(raw||'').trim(), low=q.toLowerCase(), j=activeJob(), r=currentRoom(j);
+    if(!q)return `Ask ${prefs.callSign} a question about this inspection or the app.`;
 
-  function ensurePanel() {
-    ensureStyles();
-    let panel = document.getElementById('apaiAgentPanel');
-    if (!panel) {
-      panel = document.createElement('section'); panel.id = 'apaiAgentPanel';
-      panel.innerHTML = `
-        <div class="apai-agent-head"><div class="grow"><b id="apai-agent-name">${esc(getCallSign())}</b><div class="apai-agent-status" data-apai-agent-status>Checking intelligence…</div></div><button class="apai-agent-mini" id="apai-agent-close">Close</button></div>
-        <div class="apai-agent-log" id="apai-agent-log"><div class="apai-agent-msg agent"><b>${esc(getCallSign())}</b><div>Ready to help with this inspection.</div></div></div>
-        <div class="apai-agent-compose"><button class="apai-agent-mini" id="apai-agent-talk">Talk</button><input id="apai-agent-input" placeholder="Ask ${esc(getCallSign())}…" autocomplete="off"><button class="apai-agent-mini" id="apai-agent-send">Send</button></div>
-        <div class="apai-agent-setup"><button class="apai-agent-mini" id="apai-agent-reconnect">Reconnect Intelligence</button><button class="apai-agent-mini" id="apai-agent-settings">Settings</button></div>`;
-      document.body.appendChild(panel);
-      panel.querySelector('#apai-agent-close').onclick = () => panel.classList.remove('open');
-      panel.querySelector('#apai-agent-send').onclick = () => askAgent(panel.querySelector('#apai-agent-input').value);
-      panel.querySelector('#apai-agent-input').addEventListener('keydown', e => { if (e.key === 'Enter') askAgent(e.target.value); });
-      panel.querySelector('#apai-agent-reconnect').onclick = async () => { const ok = await healthCheck(); addMessage(ok ? 'Full APAI Intelligence is connected.' : 'I could not reach the configured intelligence service.', 'agent'); };
-      panel.querySelector('#apai-agent-settings').onclick = () => { try { window.go?.('settings'); } catch (_) {} panel.classList.remove('open'); };
-      panel.querySelector('#apai-agent-talk').onclick = startTalk;
+    if(/(what.*learn|memory summary|what do you remember|learning status)/.test(low))return memorySummary();
+    if(/(suggest|recommend).*(description|wording|issue)|use my (wording|history)/.test(low))return suggestFromMemory();
+    if(/turn (off|disable).*learning|stop learning/.test(low))return setLearning(false);
+    if(/turn (on|enable).*learning|start learning/.test(low))return setLearning(true);
+    if(/export.*memory/.test(low))return exportMemory();
+    if(/reset|clear|delete/.test(low)&&/memory|learning/.test(low))return 'To prevent accidental loss, use InspectAI.resetLocalMemory() from Settings or the browser console. This deletes learned suggestions only, not inspection records.';
+    if(/what.*(missing|left|incomplete)|nothing gets missed|what.*need/.test(low)){
+      const p=problems(j); return p.length?`I found ${p.length} item${p.length===1?'':'s'} needing attention. ${p.slice(0,7).join(' • ')}${p.length>7?' • Open Nothing Gets Missed for the rest.':''}`:'I do not see any outstanding items in the local readiness check.';
     }
-    state.panel = panel;
-    return panel;
-  }
-
-  function openPanel() {
-    const panel = ensurePanel();
-    document.getElementById('apai-agent-name').textContent = getCallSign();
-    document.getElementById('apai-agent-input').placeholder = `Ask ${getCallSign()}…`;
-    panel.classList.add('open');
-    setTimeout(() => document.getElementById('apai-agent-input')?.focus(), 60);
-    healthCheck({silent:true});
-  }
-
-  function ensureLauncher() {
-    ensureStyles();
-    let launcher = document.getElementById('apaiAgentLauncher');
-    if (!launcher) {
-      launcher = document.createElement('button');
-      launcher.id = 'apaiAgentLauncher';
-      launcher.type = 'button';
-      document.body.appendChild(launcher);
+    if(/summar/.test(low))return summary();
+    if(/where am i|current (area|room)/.test(low))return r?`You are working in ${r.name}.`:'No inspection area is currently selected.';
+    if(/add (a )?(bedroom|bed room)/.test(low))return addArea('Bedroom','Bedroom');
+    if(/add (a )?bath(room)?/.test(low))return addArea('Bathroom','Bathroom');
+    if(/add (a )?kitchen/.test(low))return addArea('Kitchen','Kitchen');
+    if(/add (an )?office/.test(low))return addArea('Office','Office');
+    if(/open|go to|show/.test(low)){
+      if(/report/.test(low)&&navigate('report'))return 'Report Preview opened.';
+      for(const x of ['home','projects','inspect','settings'])if(low.includes(x)&&navigate(x))return `${x[0].toUpperCase()+x.slice(1)} opened.`;
     }
-    launcher.textContent = `Ask ${getCallSign()}`;
-    launcher.classList.toggle('connected', state.connected);
-    launcher.onclick = openPanel;
-    launcher.ontouchend = e => { e.preventDefault(); openPanel(); };
-    launcher.setAttribute('aria-label', `Ask ${getCallSign()}`);
-    state.launcher = launcher;
-    return launcher;
+    if(/photo/.test(low)&&/(missing|need|without)/.test(low)){
+      if(!j)return 'Open an inspection first.';
+      const f=(j.findings||[]).filter(x=>(x.photoRequired||x.custom)&&!(x.mediaIds||[]).length);
+      return f.length?`${f.length} finding${f.length===1?'':'s'} need a required photo: ${f.slice(0,6).map(x=>`${x.room} · ${x.title}`).join(' • ')}`:'No required finding photos appear to be missing.';
+    }
+    if(/repair/.test(low)&&/(without|missing|issue)/.test(low)){
+      const p=problems(j).filter(x=>/Repair.*no linked issue/i.test(x)); return p.length?p.join(' • '):'I do not see any Repair items without a linked issue.';
+    }
+    if(/how.*(add|create).*area|walked into/.test(low))return 'Use + I Just Walked Into… or + Add Next Area. Choose the area you entered and the app loads its checklist.';
+    if(/how.*(photo|camera)/.test(low))return 'Use Camera on the issue to capture a photo directly, or Upload for an existing image. Custom issues require at least one supporting photo.';
+    if(/how.*complete|why.*complete/.test(low))return r?`This area can complete only when all applicable checklist items are addressed. Repair, Monitor, and Safety statuses require linked issues; inaccessible items require a documented limitation.`:'Open an inspection area and I can review what is preventing completion.';
+    return `I can help locally with completion checks, inspection summaries, missing photos/issues, app navigation, adding common areas, and basic workflow guidance. Cloud Intelligence is off, so I will not pretend to know anything that is not in this app or the current inspection.`;
   }
-
-  function refreshLauncher() { if (state.launcher) { state.launcher.textContent = `Ask ${getCallSign()}`; state.launcher.classList.toggle('connected', state.connected); } }
-
-  function startTalk() {
-    const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-    if (!SR) { addMessage('Voice recognition is not available in this browser. Use the keyboard microphone or type your question.', 'agent'); return; }
-    try { state.recognition?.abort(); } catch (_) {}
-    const rec = new SR(); state.recognition = rec; rec.lang = 'en-US'; rec.interimResults = false; rec.continuous = false;
-    const btn = document.getElementById('apai-agent-talk'); if (btn) btn.textContent = 'Listening…';
-    rec.onresult = e => { const text = e.results?.[0]?.[0]?.transcript || ''; document.getElementById('apai-agent-input').value = text; askAgent(text); };
-    rec.onerror = e => { if (!['aborted','no-speech'].includes(e.error)) addMessage(`Microphone issue: ${e.error}. You can type your request instead.`, 'agent'); };
-    rec.onend = () => { if (btn) btn.textContent = 'Talk'; if (state.recognition === rec) state.recognition = null; };
-    try { rec.start(); } catch (_) { if (btn) btn.textContent = 'Talk'; }
+  function ensureUI(){
+    if(document.getElementById('apaiWatsonLauncher'))return;
+    const style=document.createElement('style'); style.id='apaiLocalWatsonStyle'; style.textContent=`
+      #apaiWatsonLauncher{position:fixed;right:max(16px,env(safe-area-inset-right));bottom:calc(18px + env(safe-area-inset-bottom));z-index:2147483600;border:1px solid #4fd0ff;border-radius:999px;padding:13px 18px;background:linear-gradient(145deg,#176da3,#0a3454);color:#fff;font-weight:900;box-shadow:0 0 22px #19a8ff66,0 9px 25px #0009;cursor:pointer}
+      #apaiWatsonPanel{position:fixed;right:max(12px,env(safe-area-inset-right));bottom:calc(78px + env(safe-area-inset-bottom));z-index:2147483601;width:min(430px,calc(100vw - 24px));max-height:72vh;display:none;flex-direction:column;background:linear-gradient(160deg,#0e1d2d,#07111c);border:1px solid #4fc8ff66;border-radius:22px;box-shadow:0 24px 65px #000c;overflow:hidden;color:#fff}
+      #apaiWatsonPanel.open{display:flex}.awHead{padding:14px 16px;border-bottom:1px solid #ffffff12;display:flex;gap:9px;align-items:center}.awHead b{font-size:18px}.awMode{font-size:11px;color:#7ee0ff;font-weight:800}.awClose{margin-left:auto;border:0;border-radius:12px;padding:9px 12px;background:#16283a;color:#fff}.awChat{padding:12px;overflow:auto;min-height:170px;max-height:45vh}.awMsg{padding:11px 13px;border-radius:14px;margin:7px 0;line-height:1.38}.awMsg.you{background:#124467;margin-left:36px}.awMsg.agent{background:#13283a;margin-right:20px}.awInput{display:grid;grid-template-columns:auto 1fr auto;gap:7px;padding:11px;border-top:1px solid #ffffff12}.awInput input{min-width:0;background:#07121d;color:#fff;border:1px solid #36536c;border-radius:14px;padding:11px}.awBtn{border:1px solid #4c7494;border-radius:14px;background:#142a3e;color:#fff;font-weight:850;padding:10px}.awQuick{display:flex;gap:6px;overflow:auto;padding:0 11px 10px}.awQuick button{white-space:nowrap;border:1px solid #37536c;border-radius:999px;background:#0d1b29;color:#dceeff;padding:7px 9px}.awSettings{padding:0 11px 11px;font-size:12px;color:#9eb4c6}.awSettings input{background:#07121d;color:#fff;border:1px solid #36536c;border-radius:8px;padding:5px 7px;width:110px}
+      @media(max-width:600px){#apaiWatsonPanel{left:8px;right:8px;bottom:calc(76px + env(safe-area-inset-bottom));width:auto;max-height:78vh}#apaiWatsonLauncher{right:12px}}
+    `; document.head.appendChild(style);
+    const launch=document.createElement('button');launch.id='apaiWatsonLauncher';launch.type='button';launch.textContent=`Ask ${prefs.callSign}`;launch.onclick=()=>toggle(true);document.body.appendChild(launch);
+    const panel=document.createElement('section');panel.id='apaiWatsonPanel';panel.innerHTML=`<div class="awHead"><div><b id="awName"></b><div class="awMode">APAI On-Device Assistant · Learning</div></div><button class="awClose" id="awClose">Close</button></div><div class="awChat" id="awChat"></div><div class="awQuick"><button data-q="What am I missing?">What am I missing?</button><button data-q="Summarize this inspection">Summarize</button><button data-q="Add a bedroom">Add bedroom</button><button data-q="Open report preview">Report</button></div><div class="awInput"><button class="awBtn" id="awTalk">Talk</button><input id="awPrompt" placeholder="Ask ${esc(prefs.callSign)}…"><button class="awBtn" id="awSend">Send</button></div><div class="awSettings">Call sign: <input id="awCall" value="${esc(prefs.callSign)}"> · Cloud Intelligence: <b>Off</b></div>`;document.body.appendChild(panel);
+    document.getElementById('awClose').onclick=()=>toggle(false);document.getElementById('awSend').onclick=send;document.getElementById('awPrompt').onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();send();}};
+    document.querySelectorAll('.awQuick button').forEach(b=>b.onclick=()=>{document.getElementById('awPrompt').value=b.dataset.q;send();});
+    document.getElementById('awCall').onchange=e=>{const v=e.target.value.trim().slice(0,24);if(v){prefs.callSign=v;savePrefs();document.getElementById('awName').textContent=v;launch.textContent=`Ask ${v}`;document.getElementById('awPrompt').placeholder=`Ask ${v}…`;}};
+    document.getElementById('awTalk').onclick=startTalk; document.getElementById('awName').textContent=prefs.callSign;
+    say(`I am ready in Local Intelligence mode. I can help with this inspection and APAI Inspect without using paid cloud AI.`,'agent');
   }
-
-  function injectSettings() {
-    const settings = document.getElementById('settings'); if (!settings || document.getElementById('apai-live-settings')) return;
-    const box = document.createElement('div'); box.id = 'apai-live-settings'; box.className = 'apai-live-settings';
-    box.innerHTML = `<h2>APAI Intelligence</h2><div class="card"><div class="field"><label>Agent call sign</label><input id="apai-agent-callsign" value="${esc(getCallSign())}"></div><div class="field"><label>AI Service URL</label><input id="apai-ai-service-url" value="${esc(state.serviceUrl)}"></div><div id="apai-ai-connection-status" class="small muted">Checking connection…</div><div class="row" style="margin-top:9px"><button class="btn soft" id="apai-save-ai-settings">Save</button><button class="btn" id="apai-test-ai-connection">Test AI Connection</button><button class="btn dark" id="apai-grant-mic">Grant Microphone Access</button></div></div>`;
-    settings.appendChild(box);
-    box.querySelector('#apai-save-ai-settings').onclick = () => {
-      state.serviceUrl = normalize(box.querySelector('#apai-ai-service-url').value || DEFAULT_SERVICE); localStorage.setItem(SERVICE_KEY, state.serviceUrl);
-      state.callSign = box.querySelector('#apai-agent-callsign').value.trim() || 'Watson'; localStorage.setItem(CALLSIGN_KEY, state.callSign);
-      if (window.db?.settings) { window.db.settings.agentCallSign = state.callSign; try { window.save?.(); } catch (_) {} }
-      refreshLauncher(); ensurePanel(); document.getElementById('apai-agent-name').textContent = getCallSign(); healthCheck();
-    };
-    box.querySelector('#apai-test-ai-connection').onclick = () => healthCheck();
-    box.querySelector('#apai-grant-mic').onclick = async () => {
-      try { const stream = await navigator.mediaDevices.getUserMedia({audio:true}); stream.getTracks().forEach(t => t.stop()); addMessage('Microphone access is granted.', 'agent'); alert('Microphone access granted.'); }
-      catch (e) { alert('Microphone access was not granted. Check Safari/browser site permissions for this website.'); }
-    };
+  function toggle(open){document.getElementById('apaiWatsonPanel')?.classList.toggle('open',open);if(open)setTimeout(()=>document.getElementById('awPrompt')?.focus(),60);}
+  function say(text,who='agent'){const c=document.getElementById('awChat');if(!c)return;const d=document.createElement('div');d.className=`awMsg ${who}`;d.innerHTML=who==='agent'?`<b>${esc(prefs.callSign)}</b><br>${esc(text)}`:esc(text);c.appendChild(d);c.scrollTop=c.scrollHeight;}
+  function send(){const i=document.getElementById('awPrompt'),q=i?.value.trim();if(!q)return;say(q,'you');i.value='';setTimeout(()=>say(localAnswer(q),'agent'),40);}
+  let recognition=null;
+  function startTalk(){const SR=window.SpeechRecognition||window.webkitSpeechRecognition;if(!SR){say('Voice recognition is not available here. Use the keyboard microphone or type your question.','agent');return;}try{recognition?.abort();}catch{} recognition=new SR();recognition.lang='en-US';recognition.interimResults=false;const b=document.getElementById('awTalk');b.textContent='Listening…';recognition.onresult=e=>{const t=e.results?.[0]?.[0]?.transcript||'';document.getElementById('awPrompt').value=t;send();};recognition.onerror=e=>{if(!['aborted','no-speech'].includes(e.error))say(`Microphone issue: ${e.error}. You can still type your question.`,'agent');};recognition.onend=()=>{b.textContent='Talk';};recognition.start();}
+  function disableOldCloudUI(){
+    document.querySelectorAll('button').forEach(b=>{if(/Reconnect Intelligence/i.test(b.textContent)){b.style.display='none';}});
+    const status=document.getElementById('aiConnectionStatus');if(status)status.innerHTML='<b>APAI Local Intelligence · Ready</b><p class="muted small">Cloud Intelligence is off. Inspection work and local assistant functions remain available.</p>';
   }
-
-  // Public compatibility API used by existing APAI Inspect code.
-  window.InspectAI = Object.assign(window.InspectAI || {}, {
-    serviceUrl: () => state.serviceUrl,
-    setServiceUrl(value) { state.serviceUrl = normalize(value || DEFAULT_SERVICE); localStorage.setItem(SERVICE_KEY, state.serviceUrl); return healthCheck(); },
-    healthCheck,
-    reconnectIntelligence: () => healthCheck(),
-    openAgent: openPanel,
-    ask: askAgent,
-    retryQueue() { try { window.queueAllPendingAI?.(); } catch (_) {} }
-  });
-
-  function boot() {
-    ensureLauncher(); ensurePanel(); injectSettings(); healthCheck({silent:true});
-    // Recreate app-shell controls if a legacy renderer removes them.
-    const observer = new MutationObserver(() => { if (!document.getElementById('apaiAgentLauncher')) ensureLauncher(); if (!document.getElementById('apaiAgentPanel')) ensurePanel(); injectSettings(); });
-    observer.observe(document.documentElement, {childList:true, subtree:true});
-    window.addEventListener('online', () => healthCheck({silent:true}));
-  }
-
-  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot, {once:true}); else boot();
+  window.InspectAI=Object.assign(window.InspectAI||{}, {mode:'local-learning',cloudEnabled:false,ask:q=>localAnswer(q),openAssistant:()=>toggle(true),localMemory:()=>memory(),learnNow:()=>learnFromDatabase(),exportLocalMemory:()=>exportMemory(),setLocalLearning:on=>setLearning(on),resetLocalMemory:()=>resetMemory()});
+  const boot=()=>{learnFromDatabase();ensureUI();disableOldCloudUI();setInterval(learnFromDatabase,3000);};
+  if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',boot,{once:true});else boot();
+  new MutationObserver(()=>{if(document.body&&!document.getElementById('apaiWatsonLauncher'))ensureUI();disableOldCloudUI();}).observe(document.documentElement,{childList:true,subtree:true});
 })();
