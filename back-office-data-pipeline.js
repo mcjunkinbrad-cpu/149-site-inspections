@@ -1,12 +1,12 @@
-/* APAI Back Office Data Pipeline v1.1 - freeze-safe
+/* APAI Back Office Data Pipeline v1.2 - connected + freeze-safe
    Front Office -> Back Office -> Inspection App
    Designed for the current APAI back-office.html globals.
 */
 (() => {
   'use strict';
 
-  if (window.__APAI_BACKOFFICE_PIPELINE_V11__) return;
-  window.__APAI_BACKOFFICE_PIPELINE_V11__ = true;
+  if (window.__APAI_BACKOFFICE_PIPELINE_V12__) return;
+  window.__APAI_BACKOFFICE_PIPELINE_V12__ = true;
 
   const PIPELINE_TABLE = 'apai_jobs';
   const HANDOFF_KEY = 'apai_office_inspection_handoffs_v1';
@@ -22,7 +22,7 @@
   const getGlobal = name => window[name];
   const getToken = () => getGlobal('token') || sessionStorage.getItem('apai_supabase_token') || '';
   const getSupabaseUrl = () => getGlobal('SUPABASE_URL') || 'https://vldwvrwyhltfawmmzgfx.supabase.co';
-  const getSupabaseKey = () => getGlobal('SUPABASE_KEY') || '';
+  const getSupabaseKey = () => getGlobal('SUPABASE_KEY') || 'sb_publishable_bhmmYzNxdhEXk8AbFmIwsQ_H5Y_hQoF';
 
   function withTimeout(ms = FETCH_TIMEOUT_MS) {
     const controller = new AbortController();
