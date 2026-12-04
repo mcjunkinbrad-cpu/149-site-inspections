@@ -10,7 +10,7 @@
   const SUPABASE_URL = 'https://vldwvrwyhltfawmmzgfx.supabase.co';
   const SUPABASE_KEY = 'sb_publishable_bhmmYzNxdhEXk8AbFmIwsQ_H5Y_hQoF';
   const TABLE = 'apai_jobs';
-  const HANDOFF_KEY = 'apai_office_inspection_handoffs_v1';
+  const HANDOFF_KEY = 'apai_field_handoffs_v1';
   const FETCH_TIMEOUT_MS = 15000;
 
   let loading = false;
@@ -103,6 +103,31 @@
     if (head) head.insertAdjacentElement('afterend', wrap); else leadsPage.prepend(wrap);
     byId('apaiPipelineRefresh').addEventListener('click', () => loadPipeline(true));
     return wrap;
+  }
+
+  function normalizeOfficeJob(job) {
+    const p = job.property_data || {};
+    return {
+      id: job.id || job.office_job_id,
+      officeJobId: job.office_job_id || job.id,
+      name: job.customer_name || job.full_name || job.name || 'Customer',
+      phone: job.phone || '', email: job.email || '',
+      type: job.service || job.inspection_type || job.lead_type || 'Inspection',
+      address: job.property_address || job.address || '',
+      date: job.scheduled_date || job.date || '', time: job.scheduled_time || job.time || '',
+      price: job.price || '', status: job.status || 'New Lead',
+      notes: [job.customer_concerns, job.office_notes].filter(Boolean).join('\n'),
+      propertyData: p, created: job.created_at || new Date().toISOString(), source: 'Supabase'
+    };
+  }
+  function syncBackOfficeJobs(rows) {
+    if (!window.data || !Array.isArray(window.data.jobs)) return;
+    const localOnly = window.data.jobs.filter(j => j.source !== 'Supabase');
+    const cloudJobs = rows.filter(j => !['Cancelled','Archived'].includes(j.status)).map(normalizeOfficeJob);
+    const merged = [...localOnly, ...cloudJobs];
+    window.data.jobs = [...new Map(merged.map(j => [j.officeJobId || j.id, j])).values()];
+    localStorage.setItem('apai_backoffice_v3', JSON.stringify(window.data));
+    if (typeof window.renderAll === 'function') window.renderAll();
   }
 
   function renderPipeline(message = '') {
