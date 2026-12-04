@@ -10,7 +10,7 @@
   const SUPABASE_URL = 'https://vldwvrwyhltfawmmzgfx.supabase.co';
   const SUPABASE_KEY = 'sb_publishable_bhmmYzNxdhEXk8AbFmIwsQ_H5Y_hQoF';
   const TABLE = 'apai_jobs';
-  const HANDOFF_KEY = 'apai_office_inspection_handoffs_v1';  const FETCH_TIMEOUT_MS = 15000;
+  const HANDOFF_KEY = 'apai_field_handoffs_v1';  const FETCH_TIMEOUT_MS = 15000;
 
   let loading = false;
   let intakeJobs = [];
@@ -264,17 +264,30 @@
   function saveHandoff(job) {
     let list = [];
     try { list = JSON.parse(localStorage.getItem(HANDOFF_KEY) || '[]'); } catch { list = []; }
-    const handoff = {
-      officeJobId: job.office_job_id,
-      createdAt: new Date().toISOString(),
-      customer: { name: job.customer_name, phone: job.phone, email: job.email },
-      property: { address: job.property_address, ...(job.property_data || {}) },
-      inspection: {
-        type: job.service, date: job.scheduled_date, time: job.scheduled_time,
-        price: job.price, status: 'Scheduled', officeNotes: job.office_notes,
-        customerConcerns: job.customer_concerns
-      }
-    };
+const p = job.property_data || {};
+const handoff = {
+  officeJobId: job.office_job_id,
+  createdAt: new Date().toISOString(),
+  customer: job.customer_name || '',
+  phone: job.phone || '',
+  email: job.email || '',
+  address: job.property_address || '',
+  service: job.service || 'Inspection',
+  date: job.scheduled_date || '',
+  time: job.scheduled_time || '',
+  price: job.price ?? '',
+  status: 'Scheduled',
+  notes: job.office_notes || '',
+  customerConcerns: job.customer_concerns || '',
+  bedrooms: p.bedrooms || '',
+  bathrooms: p.bathrooms || '',
+  stories: p.stories || '',
+  sqft: p.square_footage || p.sqft || '',
+  yearBuilt: p.year_built || p.yearBuilt || '',
+  occupancy: p.occupancy || '',
+  utilities: p.utilities || '',
+  agent: p.assigned_inspector || p.agent || ''
+};
     const next = list.filter(item => item.officeJobId !== handoff.officeJobId);
     next.push(handoff);
     localStorage.setItem(HANDOFF_KEY, JSON.stringify(next));
