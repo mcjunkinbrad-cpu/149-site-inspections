@@ -10,8 +10,7 @@
   const SUPABASE_URL = 'https://vldwvrwyhltfawmmzgfx.supabase.co';
   const SUPABASE_KEY = 'sb_publishable_bhmmYzNxdhEXk8AbFmIwsQ_H5Y_hQoF';
   const TABLE = 'apai_jobs';
-  const HANDOFF_KEY = 'apai_field_handoffs_v1';
-  const FETCH_TIMEOUT_MS = 15000;
+  const HANDOFF_KEY = 'apai_office_inspection_handoffs_v1';  const FETCH_TIMEOUT_MS = 15000;
 
   let loading = false;
   let intakeJobs = [];
