@@ -134,52 +134,7 @@ function openFinding(){let r=cur()?.rooms.find(x=>x.id===activeRoom)||cur()?.roo
   function renderFindings(){let j=cur();$('findingList').innerHTML=j.findings.map((f,i)=>`<div class="card finding ${f.level.toLowerCase()}"><div class="row"><span class="badge ${f.level==='Safety'?'bad':f.level==='Monitor'?'warn':''}">${esc(f.level)}</span><b>${esc(f.room)} · ${esc(f.component)}</b><span class="grow"></span><button class="btn red" onclick="deleteFinding(${i})">Delete</button></div><h3>${esc(f.title)}</h3><div class="muted">${esc(f.location||'Location not entered')}</div><p>${esc(f.narrative)}</p><p><b>Recommendation:</b> ${esc(f.recommendation)}</p><div class="small">${f.photoRequired?'📷 Photo required':'Photo optional'} · ${f.mediaIds?.length||0} linked</div></div>`).join('')||'<div class="card muted">No findings recorded.</div>'}function deleteFinding(i){if(confirm('Delete this finding?')){cur().findings.splice(i,1);save()}}
 function pickCamera(){$('camera').click()}function pickVideo(){$('video').click()}function pickUpload(){$('upload').click()}function addMedia(inp){let j=cur(),r=j.rooms.find(x=>x.id===activeRoom),files=[...inp.files];files.forEach(f=>{let fr=new FileReader;fr.onload=()=>{j.media.push({id:crypto.randomUUID(),roomId:r?.id||'',room:r?.name||'',kind:f.type.startsWith('video')?'video':'photo',data:fr.result,caption:r?`${r.name} - `:'',name:f.name,added:new Date().toISOString()});save()};fr.readAsDataURL(f)});inp.value=''}function renderMedia(){let j=cur();$('gallery').innerHTML=j.media.map((m,i)=>`<div class="shot">${m.kind==='video'?`<video controls src="${m.data}"></video>`:`<img src="${m.data}" alt="Inspection media">`}<div class="cap"><b class="small">${esc(m.room||'Unassigned')}</b><input style="width:100%;border:0;border-bottom:1px solid #ddd;padding:7px 0" value="${esc(m.caption)}" placeholder="Caption and location" spellcheck="true" autocorrect="on" onchange="setCaption(${i},this.value)"><button class="btn red full" style="min-height:34px;margin-top:6px" onclick="deleteMedia(${i})">Delete</button></div></div>`).join('')||'<div class="card muted">No media captured.</div>'}function setCaption(i,v){cur().media[i].caption=v;save()}function deleteMedia(i){let j=cur(),m=j.media[i];if(!m||!confirm('Delete this media item? It will also be unlinked from its issue.'))return;j.media.splice(i,1);j.findings.forEach(f=>{if((f.mediaIds||[]).includes(m.id)){f.mediaIds=f.mediaIds.filter(id=>id!==m.id);if(f.photoRequired&&!f.mediaIds.length)f.incomplete=true}});save()}
 function saveGPS(){if(!navigator.geolocation)return alert('GPS is unavailable.');navigator.geolocation.getCurrentPosition(p=>{cur().gps=`${p.coords.latitude.toFixed(6)}, ${p.coords.longitude.toFixed(6)} ±${Math.round(p.coords.accuracy)}m`;save();alert('GPS saved.')},e=>alert('Location unavailable: '+e.message),{enableHighAccuracy:true,timeout:15000})}
-function readiness(j) {
-  let issues = [];
-
-  const rooms = Array.isArray(j?.rooms) ? j.rooms : [];
-  const findings = Array.isArray(j?.findings) ? j.findings : [];
-  const media = Array.isArray(j?.media) ? j.media : [];
-
-  rooms.forEach(r => {
-    const items = r?.items && typeof r.items === 'object' ? r.items : {};
-    const remain = Object.values(items).filter(v => v === 'Not Inspected').length;
-
-    if (remain) {
-      issues.push(`${r.name || 'Unnamed area'}: ${remain} checklist item${remain === 1 ? '' : 's'} not inspected`);
-    }
-
-    if (!r?.complete) {
-      issues.push(`${r?.name || 'Unnamed area'}: area not marked complete`);
-    }
-  });
-
-  findings.forEach(f => {
-    if (!f?.location) {
-      issues.push(`${f?.room || 'Unassigned area'}: “${f?.title || 'Untitled issue'}” needs an exact location`);
-    }
-
-    if (!f?.narrative) {
-      issues.push(`${f?.room || 'Unassigned area'}: “${f?.title || 'Untitled issue'}” needs a narrative`);
-    }
-
-    if (!f?.recommendation) {
-      issues.push(`${f?.room || 'Unassigned area'}: “${f?.title || 'Untitled issue'}” needs a recommendation`);
-    }
-
-    if ((f?.incomplete || f?.photoRequired) && !(Array.isArray(f?.mediaIds) ? f.mediaIds : []).length) {
-      issues.push(`${f?.room || 'Unassigned area'}: “${f?.title || 'Untitled issue'}” requires a linked photo`);
-    }
-  });
-
-  media.forEach((m, i) => {
-    if (!String(m?.caption || '').trim()) {
-      issues.push(`Media item ${i + 1}: caption/location missing`);
-    }
-  });
-
-  return issues;
-}function renderReadiness(){let j=cur(),list=readiness(j);$('readiness').innerHTML=list.length?`<p><b>${list.length} item${list.length===1?'':'s'} need attention:</b></p>${list.map(x=>`<div class="checkline badline">⚠ ${esc(x)}</div>`).join('')}`:'<div class="notice"><b>✓ Inspection is ready for final review.</b><br>All room checklists, completion markers, required finding details, and media captions are addressed.</div>'}
+function readiness(j){let issues=[];j.rooms.forEach(r=>{let remain=Object.values(r.items).filter(v=>v==='Not Inspected').length;if(remain)issues.push(`${r.name}: ${remain} checklist item${remain===1?'':'s'} not inspected`);if(!r.complete)issues.push(`${r.name}: area not marked complete`)});j.findings.forEach(f=>{if(!f.location)issues.push(`${f.room}: “${f.title}” needs an exact location`);if(!f.narrative)issues.push(`${f.room}: “${f.title}” needs a narrative`);if(!f.recommendation)issues.push(`${f.room}: “${f.title}” needs a recommendation`);if((f.incomplete||f.photoRequired)&&!(f.mediaIds||[]).length)issues.push(`${f.room}: “${f.title}” requires a linked photo`)});j.media.forEach((m,i)=>{if(!m.caption.trim())issues.push(`Media item ${i+1}: caption/location missing`)});return issues}function renderReadiness(){let j=cur(),list=readiness(j);$('readiness').innerHTML=list.length?`<p><b>${list.length} item${list.length===1?'':'s'} need attention:</b></p>${list.map(x=>`<div class="checkline badline">⚠ ${esc(x)}</div>`).join('')}`:'<div class="notice"><b>✓ Inspection is ready for final review.</b><br>All room checklists, completion markers, required finding details, and media captions are addressed.</div>'}
 function moveRoom(i,d){let a=cur().rooms,n=i+d;if(n<0||n>=a.length)return;[a[i],a[n]]=[a[n],a[i]];save()}function addRoom(){show(`<h2>Add Room or Area</h2><div class="field"><label>Type</label><select id="artype">${['Bedroom','Bathroom','Kitchen','Living Room','Dining Room','Office','Entry / Foyer','Entry / Living Room','Bonus Room','Hallway','Laundry / Mudroom','Interior Room','Garage','Attic','Crawlspace','Basement','Utility / Mechanical','Exterior - Front','Roof'].map(x=>`<option>${x}</option>`).join('')}</select></div><div class="field"><label>Name</label><input id="arname" placeholder="Example: Bedroom 5" spellcheck="true" autocapitalize="words"></div><div class="field"><label>Floor</label><input id="arfloor" type="number" min="0" value="1"></div><button class="btn gold full" onclick="saveRoom()">Add to Route</button>`)}function saveRoom(){let type=$('artype').value,r=room(type,$('arname').value||type,+$('arfloor').value);cur().rooms.push(r);activeRoom=r.id;closeModal();save();openRoom(r.id)}function editLayout(){show(`<h2>Edit Property Layout</h2><p class="muted">Rename or remove an area. Removing an area also removes its room checklist but does not automatically delete existing findings or media.</p>${cur().rooms.map((r,i)=>`<div class="row card" style="margin:7px 0"><input class="grow" value="${esc(r.name)}" spellcheck="true" onchange="renameRoom(${i},this.value)"><button class="btn red" onclick="removeRoom(${i})">Remove</button></div>`).join('')}`)}function renameRoom(i,v){let r=cur().rooms[i],old=r.name;r.name=v;cur().findings.filter(f=>f.roomId===r.id).forEach(f=>f.room=v);cur().media.filter(m=>m.roomId===r.id).forEach(m=>m.room=v);save()}function removeRoom(i){if(confirm('Remove this room or area from the route?')){cur().rooms.splice(i,1);activeRoom=cur().rooms[0]?.id||'';closeModal();save()}}
   function nextArea(){let j=cur(),i=j.rooms.findIndex(r=>r.id===activeRoom);if(i<0||i===j.rooms.length-1)return alert('This is the final inspection area.');let current=j.rooms[i],remaining=Object.values(current.items).filter(v=>v==='Not Inspected').length;if(remaining&&!confirm(`${current.name} has ${remaining} unaddressed item(s). Continue and keep them in Nothing Gets Missed?`))return;openRoom(j.rooms[i+1].id)}
   function previousArea(){let j=cur(),i=j.rooms.findIndex(r=>r.id===activeRoom);if(i<=0)return alert('This is the first inspection area.');openRoom(j.rooms[i-1].id)}
@@ -215,240 +170,21 @@ function selectIssueItemV10(component,item,btn){document.querySelectorAll('#issu
 function renderIssueChoicesV10(component,item){let r=cur().rooms.find(x=>x.id===activeRoom),list=suggestions(component,r.type,item);$('issueChoices').innerHTML=list.map(x=>`<button class="issueChoice" data-search="${esc((x[0]+' '+x[1]).toLowerCase())}" onclick="startIssueV10('${escAttr(component)}','${escAttr(x[0])}','${escAttr(item)}')"><b>${esc(x[0])}</b><div class="small muted">${esc(x[1])}</div></button>`).join('')+`<button class="issueChoice customIssue" data-search="add your own custom issue" onclick="startCustomIssueV10('${escAttr(component)}','${escAttr(item)}')"><b>＋ Add Your Own Issue</b><div class="small muted">Create a field-specific issue. At least one supporting photo is required.</div></button>`;filterIssues()}
 function startIssueV10(component,title,item=''){let r=cur().rooms.find(x=>x.id===activeRoom),entry=suggestions(component,r.type,item).find(x=>x[0]===title)||[title,''],label=item?component+' · '+item:component;showFindingFormV10({roomId:r.id,component:label,baseComponent:component,item,title,narrative:entry[1],level:'Repair',custom:false,itemKey:pendingIssueItemKey||component+'|'+item})}
 function startCustomIssueV10(component,item=''){let r=cur().rooms.find(x=>x.id===activeRoom),label=item?component+' · '+item:component;showFindingFormV10({roomId:r.id,component:label,baseComponent:component,item,title:'',narrative:'',level:'Repair',custom:true,itemKey:pendingIssueItemKey||component+'|'+item})}
-function showFindingFormV10(f){function showFindingFormV10(f) {
-  let j = cur();
-  pendingFindingPhotos = [];
-  pendingIssueLocation = {
-    gps: null,
-    pin: null,
-    side: sideForRoom(j.rooms.find(r => r.id === f.roomId))
-  };
-
-  show(`
-    <h2>${f.custom ? 'Add Your Own Issue' : 'Add Finding'}</h2>
-
-    ${f.custom ? `
-      <div class="photoReq" id="customPhotoStatus">
-        <b>📷 Photo required</b><br>
-        <span class="small">Custom issues cannot be saved until at least one photo is attached.</span>
-      </div>
-    ` : ''}
-
-    <input id="fitemkey" type="hidden" value="${esc(f.itemKey || '')}">
-
-    <div class="field">
-      <label>Room / area</label>
-      <select id="froom">
-        ${j.rooms.map(r => `
-          <option value="${r.id}" ${r.id === f.roomId ? 'selected' : ''}>
-            ${esc(r.name)}
-          </option>
-        `).join('')}
-      </select>
-    </div>
-
-    <div class="field">
-      <label>Component</label>
-      <input id="fcomponent" value="${esc(f.component)}" spellcheck="true">
-    </div>
-
-    <div class="field">
-      <label>Classification</label>
-      <select id="flevel">
-        ${['Repair', 'Monitor', 'Safety', 'Information', 'Limitation']
-          .map(x => `<option ${x === f.level ? 'selected' : ''}>${x}</option>`)
-          .join('')}
-      </select>
-    </div>
-
-    <div class="field">
-      <label>Issue title</label>
-      <input
-        id="ftitle"
-        value="${esc(f.title)}"
-        spellcheck="true"
-        autocorrect="on"
-        placeholder="Example: Cracked siding">
-    </div>
-
-    <div class="field">
-      <label>Exact location detail</label>
-      <input
-        id="flocation"
-        placeholder="Example: right elevation, 6 ft from rear corner"
-        spellcheck="true"
-        autocorrect="on">
-    </div>
-
-    ${locationToolsHTML()}
-
-    <div class="field">
-      <label>Professional narrative</label>
-      <textarea id="fnarrative" spellcheck="true" autocorrect="on">${esc(f.narrative)}</textarea>
-    </div>
-
-    <div class="field">
-      <label>Recommendation</label>
-      <textarea id="frecommend" spellcheck="true" autocorrect="on">Have the condition evaluated and repaired by a qualified professional as appropriate.</textarea>
-    </div>
-
-    <div class="cameraRow">
-      <button class="btn dark" onclick="captureFindingPhoto(true)">📷 Camera</button>
-      <button class="btn soft" onclick="captureFindingPhoto(false)">⬆ Upload</button>
-    </div>
-
-    <input
-      hidden
-      id="customPhoto"
-      type="file"
-      accept="image/*"
-      multiple
-      onchange="loadCustomPhotos(this)">
-
-    <div id="customPhotoPreview" class="media" style="margin-top:8px"></div>
-
-    <input id="fcustom" type="hidden" value="${f.custom ? '1' : '0'}">
-
-    <button
-      id="saveFindingBtn"
-      class="btn gold full"
-      onclick="saveFindingV10()"
-      ${f.custom ? 'disabled' : ''}>
-      Save Issue
-    </button>
-  `);
-
-  setTimeout(renderHomePin, 0);
-}function sideForRoom(r){if(!r)return'Front';let n=(r.name+' '+r.type).toLowerCase();if(n.includes('right'))return'Right';if(n.includes('back')||n.includes('rear'))return'Back';if(n.includes('left'))return'Left';return'Front'}
-function locationToolsHTML() {
-  return `
-    <div class="locationTools">
-      <div class="row">
-        <b class="grow">📍 Pin exact spot on home</b>
-        <select id="fside" onchange="pendingIssueLocation.side=this.value">
-          ${['Front', 'Right', 'Back', 'Left', 'Interior']
-            .map(x => `<option ${x === pendingIssueLocation.side ? 'selected' : ''}>${x}</option>`)
-            .join('')}
-        </select>
-      </div>
-
-      <p class="small muted">
-        Capture GPS, then tap the home image to confirm the exact spot. GPS accuracy is saved with the issue.
-      </p>
-
-      <div class="homeMap" id="homeMap" onclick="setHomePin(event)">
-        <div class="mapWindow left"></div>
-        <div class="mapWindow right"></div>
-        <div class="mapDoor"></div>
-        <span id="homePin" class="mapPin" hidden>📍</span>
-      </div>
-
-      <button
-        class="btn soft full"
-        style="margin-top:8px"
-        onclick="captureIssueGPS()">
-        ⌖ Capture GPS for this issue
-      </button>
-
-      <div id="gpsReadout" class="gpsReadout">
-        GPS not captured. Tap the home to add a visual pin.
-      </div>
-    </div>
-  `;
-}function setHomePin(e){let box=e.currentTarget,rect=box.getBoundingClientRect();pendingIssueLocation.pin={x:Math.max(0,Math.min(1,(e.clientX-rect.left)/rect.width)),y:Math.max(0,Math.min(1,(e.clientY-rect.top)/rect.height))};renderHomePin()}
+function showFindingFormV10(f){let j=cur();pendingFindingPhotos=[];pendingIssueLocation={gps:null,pin:null,side:sideForRoom(j.rooms.find(r=>r.id===f.roomId)),};show(`<h2>${f.custom?'Add Your Own Issue':'Add Finding'}</h2>${f.custom?'<div class="photoReq" id="customPhotoStatus"><b>📷 Photo required</b><br><span class="small">Custom issues cannot be saved until at least one photo is attached.</span></div>':''}<input id="fitemkey" type="hidden" value="${esc(f.itemKey||'')}"><div class="field"><label>Room / area</label><select id="froom">${j.rooms.map(r=>`<option value="${r.id}" ${r.id===f.roomId?'selected':''}>${esc(r.name)}</option>`).join('')}</select></div><div class="field"><label>Component</label><input id="fcomponent" value="${esc(f.component)}" spellcheck="true"></div><div class="field"><label>Classification</label><select id="flevel">${['Repair','Monitor','Safety','Information','Limitation'].map(x=>`<option ${x===f.level?'selected':''}>${x}</option>`).join('')}</select></div><div class="field"><label>Issue title</label><input id="ftitle" value="${esc(f.title)}" spellcheck="true" autocorrect="on" placeholder="Example: Cracked siding"></div><div class="field"><label>Exact location detail</label><input id="flocation" placeholder="Example: right elevation, 6 ft from rear corner" spellcheck="true" autocorrect="on"></div>${locationToolsHTML()}<div class="field"><label>Professional narrative</label><textarea id="fnarrative" spellcheck="true" autocorrect="on">${esc(f.narrative)}</textarea></div><div class="field"><label>Recommendation</label><textarea id="frecommend" spellcheck="true" autocorrect="on">Have the condition evaluated and repaired by a qualified professional as appropriate.</textarea></div><div class="cameraRow"><button class="btn dark" onclick="captureFindingPhoto(true)">📷 Camera</button><button class="btn soft" onclick="captureFindingPhoto(false)">⬆ Upload</button></div><input hidden id="customPhoto" type="file" accept="image/*" multiple onchange="loadCustomPhotos(this)"><div id="customPhotoPreview" class="media" style="margin-top:8px"></div><input id="fcustom" type="hidden" value="${f.custom?'1':'0'}"><button id="saveFindingBtn" class="btn gold full" onclick="saveFindingV10()" ${f.custom?'disabled':''}>Save Issue</button>`);setTimeout(renderHomePin,0)}
+function sideForRoom(r){if(!r)return'Front';let n=(r.name+' '+r.type).toLowerCase();if(n.includes('right'))return'Right';if(n.includes('back')||n.includes('rear'))return'Back';if(n.includes('left'))return'Left';return'Front'}
+function locationToolsHTML(){return `<div class="locationTools"><div class="row"><b class="grow">📍 Pin exact spot on home</b><select id="fside" onchange="pendingIssueLocation.side=this.value">${['Front','Right','Back','Left','Interior'].map(x=>`<option ${x===pendingIssueLocation.side?'selected':''}>${x}</option>`).join('')}</select></div><p class="small muted">Capture GPS, then tap the home image to confirm the exact spot. GPS accuracy is saved with the issue.</p><div class="homeMap" id="homeMap" onclick="setHomePin(event)"><div class="mapWindow left"></div><div class="mapWindow right"></div><div class="mapDoor"></div><span id="homePin" class="mapPin" hidden>📍</span></div><button class="btn soft full" style="margin-top:8px" onclick="captureIssueGPS()">⌖ Capture GPS for this issue</button><div id="gpsReadout" class="gpsReadout">GPS not captured. Tap the home to add a visual pin.</div></div>`}
+function setHomePin(e){let box=e.currentTarget,rect=box.getBoundingClientRect();pendingIssueLocation.pin={x:Math.max(0,Math.min(1,(e.clientX-rect.left)/rect.width)),y:Math.max(0,Math.min(1,(e.clientY-rect.top)/rect.height))};renderHomePin()}
 function renderHomePin(){let p=$('homePin');if(!p||!pendingIssueLocation.pin)return;p.hidden=false;p.style.left=(pendingIssueLocation.pin.x*100)+'%';p.style.top=(pendingIssueLocation.pin.y*100)+'%'}
 function captureIssueGPS(){if(!navigator.geolocation)return alert('GPS is unavailable on this device.');let out=$('gpsReadout');out.textContent='Capturing high-accuracy GPS…';navigator.geolocation.getCurrentPosition(pos=>{pendingIssueLocation.gps={latitude:pos.coords.latitude,longitude:pos.coords.longitude,accuracy:pos.coords.accuracy,altitude:pos.coords.altitude,heading:pos.coords.heading,captured:new Date().toISOString()};out.textContent=`GPS ${pos.coords.latitude.toFixed(6)}, ${pos.coords.longitude.toFixed(6)} · accuracy ±${Math.round(pos.coords.accuracy)} m`;},err=>{out.textContent='GPS unavailable: '+err.message},{enableHighAccuracy:true,timeout:20000,maximumAge:0})}
 function captureFindingPhoto(camera){let i=$('customPhoto');if(camera)i.setAttribute('capture','environment');else i.removeAttribute('capture');i.multiple=!camera;i.click()}
 function saveFindingV10(){let j=cur(),r=j.rooms.find(x=>x.id===$('froom').value),custom=$('fcustom').value==='1';if(custom&&!pendingFindingPhotos.length)return alert('Add at least one supporting photo before saving this custom issue.');if(!$('ftitle').value.trim())return alert('Enter an issue title.');let findingId=crypto.randomUUID(),mediaIds=[];pendingFindingPhotos.forEach(m=>{m.roomId=r.id;m.room=r.name;m.findingId=findingId;m.caption=m.caption||`${r.name} - ${$('ftitle').value}`;m.gps=pendingIssueLocation.gps;m.homePin=pendingIssueLocation.pin;m.homeSide=$('fside')?.value||pendingIssueLocation.side;j.media.push(m);mediaIds.push(m.id)});j.findings.push({id:findingId,roomId:r.id,room:r.name,component:$('fcomponent').value||'General',itemKey:$('fitemkey').value||'',level:$('flevel').value,title:$('ftitle').value.trim(),location:$('flocation').value,narrative:$('fnarrative').value,recommendation:$('frecommend').value,custom,photoRequired:custom,mediaIds,gps:pendingIssueLocation.gps,homePin:pendingIssueLocation.pin,homeSide:$('fside')?.value||pendingIssueLocation.side,created:new Date().toISOString()});pendingFindingPhotos=[];pendingIssueItemKey='';closeModal();save()}
 const oldInlineFindingsHTML=inlineFindingsHTML;
 inlineFindingsHTML=function(roomId,component){let s=oldInlineFindingsHTML(roomId,component),j=cur();j.findings.filter(f=>f.roomId===roomId&&(f.component===component||f.component.startsWith(component+' ·'))).forEach(f=>{let loc=f.gps?`GPS ±${Math.round(f.gps.accuracy||0)}m`:(f.homePin?'Home pin saved':'Location pin needed');s=s.replace(`<div class="small muted">${esc(f.location||'Exact location needed')}</div>`,`<div class="small muted">${esc(f.location||'Exact location needed')}</div><span class="locationBadge">📍 ${esc(f.homeSide||'')} · ${esc(loc)}</span>`)});return s}
-const priorReadiness = readiness;
-
-readiness = function (j) {
-  const issues = priorReadiness(j);
-  const rooms = Array.isArray(j?.rooms) ? j.rooms : [];
-  const findings = Array.isArray(j?.findings) ? j.findings : [];
-
-  rooms.forEach(r => {
-    const items = r?.items && typeof r.items === 'object' ? r.items : {};
-
-    Object.entries(items).forEach(([k, v]) => {
-      if (
-        v === 'Repair' &&
-        !findings.some(f => f?.roomId === r?.id && f?.itemKey === k)
-      ) {
-        const p = parseItemKey(k);
-
-        issues.push(
-          `${r?.name || 'Unnamed area'}: ${p?.component || 'Component'} · ${p?.item || 'Item'} is marked Repair but has no linked issue`
-        );
-      }
-    });
-  });
-
-  findings.forEach(f => {
-    if (!f?.gps && !f?.homePin) {
-      issues.push(
-        `${f?.room || 'Unassigned area'}: “${f?.title || 'Untitled issue'}” needs GPS or a confirmed home pin`
-      );
-    }
-  });
-
-  return [...new Set(issues)];
-};// Migrate legacy terminology without losing records.
-(function migrateSiding() {
-  let changed = false;
-  const jobs = Array.isArray(db?.jobs) ? db.jobs : [];
-
-  jobs.forEach(j => {
-    const rooms = Array.isArray(j?.rooms) ? j.rooms : [];
-    const findings = Array.isArray(j?.findings) ? j.findings : [];
-
-    rooms.forEach(r => {
-      if (r?.name && /cladding/i.test(r.name)) {
-        r.name = r.name.replace(/cladding/gi, 'Siding');
-        changed = true;
-      }
-
-      if (r?.type && /cladding/i.test(r.type)) {
-        r.type = r.type.replace(/cladding/gi, 'Siding');
-        changed = true;
-      }
-
-      const newItems = {};
-      Object.entries(r?.items || {}).forEach(([key, value]) => {
-        const newKey = key.replace(/cladding/gi, 'Siding');
-        if (newKey !== key) changed = true;
-        newItems[newKey] = value;
-      });
-      r.items = newItems;
-
-      const newComponents = {};
-      Object.entries(r?.components || {}).forEach(([key, value]) => {
-        const newKey = key.replace(/cladding/gi, 'Siding');
-        const componentItems = Array.isArray(value) ? value : [];
-
-        newComponents[newKey] = componentItems.map(item =>
-          String(item).replace(/cladding/gi, 'Siding')
-        );
-
-        if (newKey !== key) changed = true;
-      });
-      r.components = newComponents;
-    });
-
-    findings.forEach(f => {
-      ['component', 'title', 'location', 'narrative', 'recommendation'].forEach(key => {
-        if (f?.[key] && /cladding/i.test(String(f[key]))) {
-          f[key] = String(f[key]).replace(/cladding/gi, 'siding');
-          changed = true;
-        }
-      });
-    });
-  });
-
-  if (changed) save();
-})();</script>
+const priorReadiness=readiness;
+readiness=function(j){let issues=priorReadiness(j);j.rooms.forEach(r=>Object.entries(r.items).forEach(([k,v])=>{if(v==='Repair'&&!j.findings.some(f=>f.roomId===r.id&&f.itemKey===k)){let p=parseItemKey(k);issues.push(`${r.name}: ${p.component} · ${p.item} is marked Repair but has no linked issue`)}}));j.findings.forEach(f=>{if(!f.gps&&!f.homePin)issues.push(`${f.room}: “${f.title}” needs GPS or a confirmed home pin`)});return [...new Set(issues)]}
+// Migrate legacy terminology without losing records.
+(function migrateSiding(){let changed=false;db.jobs.forEach(j=>{j.rooms.forEach(r=>{if(r.name)r.name=r.name.replace(/cladding/gi,'Siding');if(r.type)r.type=r.type.replace(/cladding/gi,'Siding');let ni={};Object.entries(r.items||{}).forEach(([k,v])=>ni[k.replace(/cladding/gi,'Siding')]=v);r.items=ni;let nc={};Object.entries(r.components||{}).forEach(([k,v])=>nc[k.replace(/cladding/gi,'Siding')]=v.map(x=>String(x).replace(/cladding/gi,'Siding')));r.components=nc});j.findings.forEach(f=>{['component','title','location','narrative','recommendation'].forEach(k=>{if(f[k])f[k]=String(f[k]).replace(/cladding/gi,'siding')})})});if(changed)save()})();
+</script>
 
 
 <script>
@@ -1081,4 +817,71 @@ nav.bottom .nav.on{color:#56c4ff!important;background:#102c43!important;box-shad
   requestAnimationFrame(()=>{cleanStrayText();placePrimaryNav();});
   window.addEventListener('pageshow',()=>{cleanStrayText();placePrimaryNav();});
 })();
-</script><script src="inspect-app-office-sync.js"></script>
+</script><style id="inspectai-stable-cumulative-ui">
+.stableBack{margin:0 0 12px}.officeCreatedBtn{position:relative}.officeCount{display:inline-grid;place-items:center;min-width:24px;height:24px;margin-left:7px;padding:0 7px;border-radius:999px;background:#071b2f;color:#fff;font-size:12px}.timerCard{margin-top:10px}.timerValue{font-size:24px;font-weight:950;color:#72d7ff;font-variant-numeric:tabular-nums}.watsonFab{position:fixed;right:14px;bottom:18px;z-index:55;border:1px solid #65d5ff;background:linear-gradient(145deg,#173b58,#091522);color:#fff;border-radius:999px;min-height:48px;padding:10px 15px;font-weight:900;box-shadow:0 0 22px #20a8ff55,0 8px 20px #0008}.watsonPanel{max-height:62vh;overflow:auto}.timerControls{display:flex;gap:7px;flex-wrap:wrap}.timerControls .btn{min-height:40px;padding:7px 10px}@media(max-width:700px){.stableBack{width:100%}.watsonFab{bottom:12px;right:10px}.actions{grid-template-columns:1fr 1fr}.officeCreatedBtn{grid-column:1/-1}}
+</style>
+<script id="inspectai-stable-cumulative-runtime">
+(function(){
+  'use strict';
+  if(window.__INSPECTAI_STABLE_CUMULATIVE__)return;
+  window.__INSPECTAI_STABLE_CUMULATIVE__=true;
+  document.title='InspectAI v15.3';
+  const title=document.querySelector('.top b');if(title)title.textContent='InspectAI v15.3';
+  const historyStack=['home'];
+  let currentPanel='home';
+  const baseGo=window.go;
+  window.go=function(id){
+    if(id!==currentPanel)historyStack.push(id);
+    currentPanel=id;
+    baseGo(id);
+    addPanelBackButtons();
+  };
+  window.inspectBack=function(){
+    if(document.getElementById('modal')?.classList.contains('on')){window.closeModal();return;}
+    if(historyStack.length>1)historyStack.pop();
+    const prior=historyStack.pop()||'home';
+    window.go(prior);
+  };
+  function addPanelBackButtons(){
+    document.querySelectorAll('main .panel').forEach(panel=>{
+      if(panel.id==='home'||panel.querySelector(':scope > .stableBack'))return;
+      const b=document.createElement('button');b.type='button';b.className='btn soft stableBack';b.textContent='← Back';b.onclick=window.inspectBack;panel.prepend(b);
+    });
+  }
+  function localHandoffs(){try{return JSON.parse(localStorage.getItem('apai_field_handoffs_v1')||'[]')}catch{return[]}}
+  window.openOfficeCreated=function(){
+    window.go('home');
+    const headings=[...document.querySelectorAll('#home h2')];
+    const heading=headings.find(h=>/Office-(Prepared|Created) Inspections/i.test(h.textContent));
+    if(heading){heading.scrollIntoView({behavior:'smooth',block:'start'});heading.style.outline='3px solid #ffb52e';setTimeout(()=>heading.style.outline='',1800);return;}
+    alert('No Office-Created Inspections are currently available. Open or sign in to the Back Office first, then return to InspectAI.');
+  };
+  function addOfficeButton(){
+    const actions=document.querySelector('#home .actions');if(!actions||document.getElementById('officeCreatedBtn'))return;
+    const b=document.createElement('button');b.id='officeCreatedBtn';b.className='btn green officeCreatedBtn';b.type='button';b.onclick=window.openOfficeCreated;
+    const count=localHandoffs().length;b.innerHTML='▣ Office-Created Inspections <span class="officeCount">'+count+'</span>';
+    actions.insertBefore(b,actions.children[1]||null);
+  }
+  function fmt(ms){ms=Math.max(0,ms||0);const h=Math.floor(ms/3600000),m=Math.floor(ms%3600000/60000),sec=Math.floor(ms%60000/1000);return [h,m,sec].map(v=>String(v).padStart(2,'0')).join(':')}
+  function timerElapsed(j){return (j?.timerElapsed||0)+(j?.timerStarted?Date.now()-j.timerStarted:0)}
+  window.timerToggle=function(){const j=window.cur?.();if(!j)return alert('Select an inspection first.');if(j.timerStarted){j.timerElapsed=timerElapsed(j);j.timerStarted=null}else j.timerStarted=Date.now();window.save();renderTimer()};
+  window.timerReset=function(){const j=window.cur?.();if(!j||!confirm('Reset the elapsed inspection timer?'))return;j.timerElapsed=0;j.timerStarted=null;window.save();renderTimer()};
+  function renderTimer(){const j=window.cur?.(),box=document.getElementById('inspectionTimer');if(!box)return;box.querySelector('.timerValue').textContent=fmt(timerElapsed(j));box.querySelector('[data-timer-toggle]').textContent=j?.timerStarted?'Pause Timer':'Start Timer'}
+  function addTimer(){const workspace=document.getElementById('workspace');if(!workspace||document.getElementById('inspectionTimer'))return;const card=document.createElement('div');card.id='inspectionTimer';card.className='card timerCard';card.innerHTML='<div class="row"><div class="grow"><div class="small muted">ELAPSED INSPECTION TIME</div><div class="timerValue">00:00:00</div></div><div class="timerControls"><button class="btn green" data-timer-toggle onclick="timerToggle()">Start Timer</button><button class="btn soft" onclick="timerReset()">Reset</button></div></div>';workspace.insertBefore(card,workspace.children[1]||null);renderTimer()}
+  function addTexasOption(){const selects=document.querySelectorAll('#ntype,#eptype');selects.forEach(sel=>{if(sel&&![...sel.options].some(o=>o.value==='Texas TREC Inspection'))sel.add(new Option('Texas TREC Inspection','Texas TREC Inspection'))})}
+  function watsonAnswer(q){q=q.toLowerCase();if(q.includes('photo'))return 'Open the current area, add or select an issue, then use Camera or Upload. Review the caption and description before saving.';if(q.includes('back'))return 'Use the Back button at the top of the current InspectAI screen. It returns to the previous InspectAI view without leaving the app.';if(q.includes('office'))return 'Use Office-Created Inspections on Home to open jobs received from the Back Office.';if(q.includes('report'))return 'Open the inspection Review tab, run Nothing Gets Missed, then use Preview Report or Print / Save PDF.';return 'I can help with Office-Created inspections, areas, issues, photos, GPS, reports, navigation, and field entry. Enter the task you are working on.'}
+  window.openWatson=function(){const name=(window.db?.settings?.assistantName||'Watson');window.show('<h2>'+window.esc(name)+'</h2><div class="watsonPanel"><p class="muted">Local InspectAI help works without paid OpenAI credits.</p><div class="field"><label>Ask about InspectAI or field workflow</label><textarea id="watsonQuestion" placeholder="Example: How do I add a photo to an issue?"></textarea></div><button class="btn gold full" onclick="askLocalWatson()">Ask '+window.esc(name)+'</button><div id="watsonAnswer" class="notice" style="margin-top:10px">Ready.</div></div>')};
+  window.askLocalWatson=function(){const q=document.getElementById('watsonQuestion')?.value||'';document.getElementById('watsonAnswer').textContent=watsonAnswer(q)};
+  function addWatson(){if(document.getElementById('watsonFab'))return;const b=document.createElement('button');b.id='watsonFab';b.className='watsonFab';b.type='button';b.textContent='Ask '+(window.db?.settings?.assistantName||'Watson');b.onclick=window.openWatson;document.body.appendChild(b)}
+  function addWatsonSettings(){const settings=document.getElementById('settings');if(!settings||document.getElementById('watsonSettingsCard'))return;const box=document.createElement('div');box.id='watsonSettingsCard';box.innerHTML='<h2>Watson Settings</h2><div class="card"><div class="field"><label>Assistant name</label><input id="assistantName" value="'+window.esc(window.db?.settings?.assistantName||'Watson')+'"></div><label class="checkline"><input id="openAIEnabled" type="checkbox" '+(window.db?.settings?.openAIEnabled?'checked':'')+'> Enable optional OpenAI service</label><p class="small muted">Local help remains available when this is off.</p><button class="btn" onclick="saveWatsonSettings()">Save Watson Settings</button></div>';settings.appendChild(box)}
+  window.saveWatsonSettings=function(){window.db.settings??={};window.db.settings.assistantName=document.getElementById('assistantName').value.trim()||'Watson';window.db.settings.openAIEnabled=document.getElementById('openAIEnabled').checked;window.save();document.getElementById('watsonFab').textContent='Ask '+window.db.settings.assistantName;alert('Watson settings saved.')}
+  function initEnhancements(){addPanelBackButtons();addOfficeButton();addTimer();addTexasOption();addWatson();addWatsonSettings();renderTimer()}
+  const baseNewInspection=window.newInspection;window.newInspection=function(){baseNewInspection();setTimeout(addTexasOption,0)};
+  const baseEditProject=window.editProject;window.editProject=function(){baseEditProject();setTimeout(addTexasOption,0)};
+  const baseRenderWorkspace=window.renderWorkspace;window.renderWorkspace=function(){baseRenderWorkspace();addTimer();renderTimer()};
+  setInterval(()=>{renderTimer();addOfficeButton()},1000);
+  if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',initEnhancements,{once:true});else initEnhancements();
+  window.addEventListener('storage',e=>{if(e.key==='apai_field_handoffs_v1'){const b=document.getElementById('officeCreatedBtn');if(b)b.querySelector('.officeCount').textContent=localHandoffs().length}});
+})();
+</script>
+<script src="inspect-app-office-sync.js"></script>
