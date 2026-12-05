@@ -46,7 +46,7 @@
       return [];
     }
     try {
-      const url = `${SUPABASE_URL}/rest/v1/apai_jobs?select=*&status=not.in.(Cancelled,Archived,Complete)&order=updated_at.desc`;
+      const url = `${SUPABASE_URL}/rest/v1/apai_jobs?select=*&status=in.(Inspection%20Created,Ready%20for%20Inspection,Scheduled,Inspection)&order=updated_at.desc`;
       const r = await fetch(url, {
         headers: {
           apikey: SUPABASE_KEY,
