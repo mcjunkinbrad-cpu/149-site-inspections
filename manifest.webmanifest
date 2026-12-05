@@ -1,12 +1,25 @@
 {
-  "name": "InspectAI",
-  "short_name": "InspectAI",
-  "start_url": "./index.html",
+  "name": "APAI Inspect",
+  "short_name": "APAI Inspect",
+  "description": "Offline-first property inspection and visual intelligence platform for APAI field inspectors.",
+  "start_url": "./",
+  "scope": "./",
   "display": "standalone",
   "background_color": "#050a12",
   "theme_color": "#071b2f",
+  "orientation": "any",
   "icons": [
-    {"src":"icon-192.png","sizes":"192x192","type":"image/png"},
-    {"src":"icon-512.png","sizes":"512x512","type":"image/png"}
+    {
+      "src": "icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
   ]
 }
