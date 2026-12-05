@@ -817,71 +817,124 @@ nav.bottom .nav.on{color:#56c4ff!important;background:#102c43!important;box-shad
   requestAnimationFrame(()=>{cleanStrayText();placePrimaryNav();});
   window.addEventListener('pageshow',()=>{cleanStrayText();placePrimaryNav();});
 })();
-</script><style id="inspectai-stable-cumulative-ui">
-.stableBack{margin:0 0 12px}.officeCreatedBtn{position:relative}.officeCount{display:inline-grid;place-items:center;min-width:24px;height:24px;margin-left:7px;padding:0 7px;border-radius:999px;background:#071b2f;color:#fff;font-size:12px}.timerCard{margin-top:10px}.timerValue{font-size:24px;font-weight:950;color:#72d7ff;font-variant-numeric:tabular-nums}.watsonFab{position:fixed;right:14px;bottom:18px;z-index:55;border:1px solid #65d5ff;background:linear-gradient(145deg,#173b58,#091522);color:#fff;border-radius:999px;min-height:48px;padding:10px 15px;font-weight:900;box-shadow:0 0 22px #20a8ff55,0 8px 20px #0008}.watsonPanel{max-height:62vh;overflow:auto}.timerControls{display:flex;gap:7px;flex-wrap:wrap}.timerControls .btn{min-height:40px;padding:7px 10px}@media(max-width:700px){.stableBack{width:100%}.watsonFab{bottom:12px;right:10px}.actions{grid-template-columns:1fr 1fr}.officeCreatedBtn{grid-column:1/-1}}
+</script><style id="inspectai-v153-stable-upgrade">
+  .inspectaiBackRow{display:flex;gap:8px;align-items:center;margin:0 0 12px}.inspectaiBackRow .btn{min-height:42px;padding:8px 12px}
+  .officeQueueTarget{scroll-margin-top:90px;outline:2px solid #21a5ff88;box-shadow:0 0 24px #21a5ff33!important}
+  .inspectionTimer{margin:10px 0;padding:12px;border:1px solid #3b5870;border-radius:16px;background:linear-gradient(145deg,#132233,#0b1420)}
+  .inspectionTimer strong{font-size:22px;color:#67d3ff;font-variant-numeric:tabular-nums}.inspectionTimer .row{margin-top:8px}
+  .watsonLauncher{position:fixed;right:14px;bottom:18px;z-index:55;border-radius:999px;min-width:58px;box-shadow:0 0 22px #21a5ff55,0 8px 22px #0008}
+  @media(max-width:700px){.watsonLauncher{right:10px;bottom:12px}.inspectaiBackRow{position:sticky;top:70px;z-index:16;background:#080d16dd;padding:6px;border-radius:14px;backdrop-filter:blur(8px)}}
 </style>
-<script id="inspectai-stable-cumulative-runtime">
+<script id="inspectai-v153-stable-upgrade-script">
 (function(){
   'use strict';
-  if(window.__INSPECTAI_STABLE_CUMULATIVE__)return;
-  window.__INSPECTAI_STABLE_CUMULATIVE__=true;
   document.title='InspectAI v15.3';
-  const title=document.querySelector('.top b');if(title)title.textContent='InspectAI v15.3';
-  const historyStack=['home'];
-  let currentPanel='home';
-  const baseGo=window.go;
-  window.go=function(id){
-    if(id!==currentPanel)historyStack.push(id);
-    currentPanel=id;
-    baseGo(id);
-    addPanelBackButtons();
-  };
-  window.inspectBack=function(){
-    if(document.getElementById('modal')?.classList.contains('on')){window.closeModal();return;}
-    if(historyStack.length>1)historyStack.pop();
-    const prior=historyStack.pop()||'home';
-    window.go(prior);
-  };
-  function addPanelBackButtons(){
-    document.querySelectorAll('main .panel').forEach(panel=>{
-      if(panel.id==='home'||panel.querySelector(':scope > .stableBack'))return;
-      const b=document.createElement('button');b.type='button';b.className='btn soft stableBack';b.textContent='← Back';b.onclick=window.inspectBack;panel.prepend(b);
-    });
+  const title=document.querySelector('.top b'); if(title) title.textContent='InspectAI v15.3';
+  const q=(s,r=document)=>r.querySelector(s), qa=(s,r=document)=>[...r.querySelectorAll(s)];
+  const safeShow=html=>typeof show==='function'&&show(html);
+
+  // Keep a small in-app navigation history so Back never leaves InspectAI.
+  const viewHistory=[];
+  if(typeof go==='function'){
+    const baseGo=go;
+    go=function(id){
+      const current=q('.panel.on')?.id;
+      if(current&&current!==id&&viewHistory[viewHistory.length-1]!==current)viewHistory.push(current);
+      baseGo(id);
+    };
   }
-  function localHandoffs(){try{return JSON.parse(localStorage.getItem('apai_field_handoffs_v1')||'[]')}catch{return[]}}
-  window.openOfficeCreated=function(){
-    window.go('home');
-    const headings=[...document.querySelectorAll('#home h2')];
-    const heading=headings.find(h=>/Office-(Prepared|Created) Inspections/i.test(h.textContent));
-    if(heading){heading.scrollIntoView({behavior:'smooth',block:'start'});heading.style.outline='3px solid #ffb52e';setTimeout(()=>heading.style.outline='',1800);return;}
-    alert('No Office-Created Inspections are currently available. Open or sign in to the Back Office first, then return to InspectAI.');
+  window.inspectAIBack=function(){
+    const previous=viewHistory.pop()||'home';
+    if(typeof go==='function')go(previous);
   };
-  function addOfficeButton(){
-    const actions=document.querySelector('#home .actions');if(!actions||document.getElementById('officeCreatedBtn'))return;
-    const b=document.createElement('button');b.id='officeCreatedBtn';b.className='btn green officeCreatedBtn';b.type='button';b.onclick=window.openOfficeCreated;
-    const count=localHandoffs().length;b.innerHTML='▣ Office-Created Inspections <span class="officeCount">'+count+'</span>';
-    actions.insertBefore(b,actions.children[1]||null);
+  ['projects','inspect','settings'].forEach(id=>{
+    const panel=document.getElementById(id); if(!panel||panel.querySelector('.inspectaiBackRow'))return;
+    const row=document.createElement('div'); row.className='inspectaiBackRow';
+    row.innerHTML='<button class="btn soft" type="button" onclick="inspectAIBack()">← Back</button><button class="btn dark" type="button" onclick="go(\'home\')">⌂ Home</button>';
+    panel.prepend(row);
+  });
+
+  // Dedicated visible entrance to the existing Office Sync queue.
+  const homeActions=q('#home .actions');
+  if(homeActions&&!q('#officeCreatedBtn')){
+    const button=document.createElement('button');
+    button.id='officeCreatedBtn'; button.className='btn green'; button.type='button';
+    button.textContent='▣ Office-Created Inspections';
+    button.onclick=()=>{
+      const nodes=qa('#home h2,#home h3,#home .card');
+      const target=nodes.find(n=>/Office-(Prepared|Created) Inspections/i.test(n.textContent||''));
+      if(target){target.classList.add('officeQueueTarget');target.scrollIntoView({behavior:'smooth',block:'start'});setTimeout(()=>target.classList.remove('officeQueueTarget'),2200);return;}
+      alert('No Office-Created Inspections are currently displayed. Confirm Back Office is signed in, then refresh InspectAI.');
+    };
+    homeActions.insertBefore(button,homeActions.children[1]||null);
   }
-  function fmt(ms){ms=Math.max(0,ms||0);const h=Math.floor(ms/3600000),m=Math.floor(ms%3600000/60000),sec=Math.floor(ms%60000/1000);return [h,m,sec].map(v=>String(v).padStart(2,'0')).join(':')}
-  function timerElapsed(j){return (j?.timerElapsed||0)+(j?.timerStarted?Date.now()-j.timerStarted:0)}
-  window.timerToggle=function(){const j=window.cur?.();if(!j)return alert('Select an inspection first.');if(j.timerStarted){j.timerElapsed=timerElapsed(j);j.timerStarted=null}else j.timerStarted=Date.now();window.save();renderTimer()};
-  window.timerReset=function(){const j=window.cur?.();if(!j||!confirm('Reset the elapsed inspection timer?'))return;j.timerElapsed=0;j.timerStarted=null;window.save();renderTimer()};
-  function renderTimer(){const j=window.cur?.(),box=document.getElementById('inspectionTimer');if(!box)return;box.querySelector('.timerValue').textContent=fmt(timerElapsed(j));box.querySelector('[data-timer-toggle]').textContent=j?.timerStarted?'Pause Timer':'Start Timer'}
-  function addTimer(){const workspace=document.getElementById('workspace');if(!workspace||document.getElementById('inspectionTimer'))return;const card=document.createElement('div');card.id='inspectionTimer';card.className='card timerCard';card.innerHTML='<div class="row"><div class="grow"><div class="small muted">ELAPSED INSPECTION TIME</div><div class="timerValue">00:00:00</div></div><div class="timerControls"><button class="btn green" data-timer-toggle onclick="timerToggle()">Start Timer</button><button class="btn soft" onclick="timerReset()">Reset</button></div></div>';workspace.insertBefore(card,workspace.children[1]||null);renderTimer()}
-  function addTexasOption(){const selects=document.querySelectorAll('#ntype,#eptype');selects.forEach(sel=>{if(sel&&![...sel.options].some(o=>o.value==='Texas TREC Inspection'))sel.add(new Option('Texas TREC Inspection','Texas TREC Inspection'))})}
-  function watsonAnswer(q){q=q.toLowerCase();if(q.includes('photo'))return 'Open the current area, add or select an issue, then use Camera or Upload. Review the caption and description before saving.';if(q.includes('back'))return 'Use the Back button at the top of the current InspectAI screen. It returns to the previous InspectAI view without leaving the app.';if(q.includes('office'))return 'Use Office-Created Inspections on Home to open jobs received from the Back Office.';if(q.includes('report'))return 'Open the inspection Review tab, run Nothing Gets Missed, then use Preview Report or Print / Save PDF.';return 'I can help with Office-Created inspections, areas, issues, photos, GPS, reports, navigation, and field entry. Enter the task you are working on.'}
-  window.openWatson=function(){const name=(window.db?.settings?.assistantName||'Watson');window.show('<h2>'+window.esc(name)+'</h2><div class="watsonPanel"><p class="muted">Local InspectAI help works without paid OpenAI credits.</p><div class="field"><label>Ask about InspectAI or field workflow</label><textarea id="watsonQuestion" placeholder="Example: How do I add a photo to an issue?"></textarea></div><button class="btn gold full" onclick="askLocalWatson()">Ask '+window.esc(name)+'</button><div id="watsonAnswer" class="notice" style="margin-top:10px">Ready.</div></div>')};
-  window.askLocalWatson=function(){const q=document.getElementById('watsonQuestion')?.value||'';document.getElementById('watsonAnswer').textContent=watsonAnswer(q)};
-  function addWatson(){if(document.getElementById('watsonFab'))return;const b=document.createElement('button');b.id='watsonFab';b.className='watsonFab';b.type='button';b.textContent='Ask '+(window.db?.settings?.assistantName||'Watson');b.onclick=window.openWatson;document.body.appendChild(b)}
-  function addWatsonSettings(){const settings=document.getElementById('settings');if(!settings||document.getElementById('watsonSettingsCard'))return;const box=document.createElement('div');box.id='watsonSettingsCard';box.innerHTML='<h2>Watson Settings</h2><div class="card"><div class="field"><label>Assistant name</label><input id="assistantName" value="'+window.esc(window.db?.settings?.assistantName||'Watson')+'"></div><label class="checkline"><input id="openAIEnabled" type="checkbox" '+(window.db?.settings?.openAIEnabled?'checked':'')+'> Enable optional OpenAI service</label><p class="small muted">Local help remains available when this is off.</p><button class="btn" onclick="saveWatsonSettings()">Save Watson Settings</button></div>';settings.appendChild(box)}
-  window.saveWatsonSettings=function(){window.db.settings??={};window.db.settings.assistantName=document.getElementById('assistantName').value.trim()||'Watson';window.db.settings.openAIEnabled=document.getElementById('openAIEnabled').checked;window.save();document.getElementById('watsonFab').textContent='Ask '+window.db.settings.assistantName;alert('Watson settings saved.')}
-  function initEnhancements(){addPanelBackButtons();addOfficeButton();addTimer();addTexasOption();addWatson();addWatsonSettings();renderTimer()}
-  const baseNewInspection=window.newInspection;window.newInspection=function(){baseNewInspection();setTimeout(addTexasOption,0)};
-  const baseEditProject=window.editProject;window.editProject=function(){baseEditProject();setTimeout(addTexasOption,0)};
-  const baseRenderWorkspace=window.renderWorkspace;window.renderWorkspace=function(){baseRenderWorkspace();addTimer();renderTimer()};
-  setInterval(()=>{renderTimer();addOfficeButton()},1000);
-  if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',initEnhancements,{once:true});else initEnhancements();
-  window.addEventListener('storage',e=>{if(e.key==='apai_field_handoffs_v1'){const b=document.getElementById('officeCreatedBtn');if(b)b.querySelector('.officeCount').textContent=localHandoffs().length}});
+
+  // Separate Texas option without changing the standard workflow.
+  const baseNewInspection=window.newInspection;
+  if(typeof baseNewInspection==='function'){
+    window.newInspection=function(){
+      baseNewInspection();
+      setTimeout(()=>{
+        const select=document.getElementById('ntype');
+        if(select&&![...select.options].some(o=>o.value==='Texas TREC Inspection')){
+          const option=document.createElement('option'); option.value=option.textContent='Texas TREC Inspection'; select.appendChild(option);
+        }
+      },0);
+    };
+  }
+
+  // Persistent per-project timer. It pauses only when the inspector chooses Pause.
+  let timerTick=null;
+  function timerState(j){j.timer??={elapsed:0,running:false,startedAt:null};return j.timer;}
+  function elapsedSeconds(j){const t=timerState(j);return t.elapsed+(t.running&&t.startedAt?Math.max(0,Math.floor((Date.now()-t.startedAt)/1000)):0);}
+  function timeText(sec){const h=Math.floor(sec/3600),m=Math.floor(sec%3600/60),s=sec%60;return [h,m,s].map(v=>String(v).padStart(2,'0')).join(':');}
+  window.timerStart=function(){const j=typeof cur==='function'&&cur();if(!j)return;const t=timerState(j);if(!t.running){t.running=true;t.startedAt=Date.now();if(typeof save==='function')save();}renderTimer();};
+  window.timerPause=function(){const j=typeof cur==='function'&&cur();if(!j)return;const t=timerState(j);if(t.running){t.elapsed=elapsedSeconds(j);t.running=false;t.startedAt=null;if(typeof save==='function')save();}renderTimer();};
+  window.timerReset=function(){const j=typeof cur==='function'&&cur();if(!j||!confirm('Reset the elapsed inspection timer to 00:00:00?'))return;j.timer={elapsed:0,running:false,startedAt:null};if(typeof save==='function')save();renderTimer();};
+  function renderTimer(){
+    const box=document.getElementById('inspectionTimerBox'),j=typeof cur==='function'&&cur();if(!box||!j)return;
+    const t=timerState(j);box.querySelector('strong').textContent=timeText(elapsedSeconds(j));
+    box.querySelector('[data-start]').disabled=t.running;box.querySelector('[data-pause]').disabled=!t.running;
+  }
+  function ensureTimer(){
+    const workspace=document.getElementById('workspace');if(!workspace||workspace.hidden||!cur())return;
+    let box=document.getElementById('inspectionTimerBox');
+    if(!box){box=document.createElement('div');box.id='inspectionTimerBox';box.className='inspectionTimer';box.innerHTML='<div class="row"><div class="grow"><span class="small muted">ELAPSED INSPECTION TIME</span><br><strong>00:00:00</strong></div></div><div class="row"><button class="btn green" data-start onclick="timerStart()">Start / Resume</button><button class="btn soft" data-pause onclick="timerPause()">Pause</button><button class="btn red" onclick="timerReset()">Reset</button></div>';workspace.insertBefore(box,workspace.children[1]||null);}
+    renderTimer();
+  }
+  const baseRenderWorkspace=window.renderWorkspace;
+  if(typeof baseRenderWorkspace==='function')window.renderWorkspace=function(){baseRenderWorkspace();ensureTimer();};
+  timerTick=setInterval(()=>{if(!document.hidden)renderTimer();},1000);
+
+  // Local Watson remains usable without paid credits.
+  function watsonName(){return db?.settings?.watsonName||'Watson';}
+  window.openWatson=function(){
+    const j=typeof cur==='function'&&cur();
+    safeShow('<h2>'+esc(watsonName())+'</h2><p class="muted">Local InspectAI helper. Basic help works without OpenAI.</p><div class="field"><label>Ask about the app, inspection workflow, or field documentation</label><textarea id="watsonQuestion" placeholder="Example: What should I document for a crawlspace moisture concern?"></textarea></div><button class="btn gold full" onclick="askLocalWatson()">Ask '+esc(watsonName())+'</button><div id="watsonAnswer" class="card" style="margin-top:10px">'+(j?'<b>Active project:</b> '+esc(j.address):'No project is currently selected.')+'</div>');
+  };
+  window.askLocalWatson=function(){
+    const text=(document.getElementById('watsonQuestion')?.value||'').trim().toLowerCase(),out=document.getElementById('watsonAnswer');if(!out)return;
+    let answer='I can help you navigate InspectAI, document observable conditions, organize photos, and prepare findings. Describe the area and what you observed.';
+    if(/photo|picture|camera/.test(text))answer='Capture an overview photo first, then a close-up. Keep the photo attached to the correct area or finding, enter the exact location, and edit any suggested description so it matches only what you observed.';
+    else if(/crawl|moisture|water/.test(text))answer='Document access limits, standing water or wet soil, staining, vapor-barrier condition, drainage, visible framing conditions, and relevant plumbing. Do not state causation unless supported by the inspection evidence.';
+    else if(/report|export/.test(text))answer='Open Review, run Nothing Gets Missed, preview the report, correct incomplete items, then use Print / Save PDF or Export Job.';
+    else if(/area|room|next/.test(text))answer='Use “I Just Walked Into…” to create the next area. Enter findings and photos under that area so they remain linked to the correct location.';
+    out.textContent=answer;
+  };
+  if(!q('#watsonLauncher')){const b=document.createElement('button');b.id='watsonLauncher';b.className='btn watsonLauncher';b.textContent='W';b.title='Open Watson';b.onclick=openWatson;document.body.appendChild(b);}
+
+  // Watson settings stay in Settings, not the normal field interface.
+  const settings=document.getElementById('settings');
+  if(settings&&!q('#watsonSettingsCard')){
+    const wrap=document.createElement('div');wrap.id='watsonSettingsCard';wrap.innerHTML='<h2>Watson Settings</h2><div class="card"><div class="field"><label>Assistant name</label><input id="watsonNameSetting" value="'+esc(watsonName())+'"></div><label class="checkline"><input id="watsonOpenAISetting" type="checkbox"> Optional OpenAI enhancement</label><p class="small muted">Watson basic/local help remains available when this is off.</p><button class="btn" onclick="saveWatsonSettings()">Save Watson Settings</button></div>';settings.appendChild(wrap);
+  }
+  window.saveWatsonSettings=function(){db.settings??={};db.settings.watsonName=document.getElementById('watsonNameSetting')?.value.trim()||'Watson';db.settings.watsonOpenAI=!!document.getElementById('watsonOpenAISetting')?.checked;if(typeof save==='function')save();alert('Watson settings saved.');};
+  if(document.getElementById('watsonOpenAISetting'))document.getElementById('watsonOpenAISetting').checked=!!db?.settings?.watsonOpenAI;
+
+  // Never let optional modules prevent the core app from remaining usable.
+  addEventListener('error',e=>{if(/ai-module|office-sync/i.test(e.filename||''))console.warn('Optional InspectAI module error:',e.message);});
+  ensureTimer();
 })();
 </script>
+
 <script src="inspect-app-office-sync.js"></script>
